@@ -126,6 +126,8 @@
      so the column reads as part of the same sheet instead of a box laid on
      it. Hairlines at this strength sit well below the type. */
   --fog: 82%;
+  /* The CSS ground for rooms that opt into it (.css-fog, /profile). */
+  --room-fog: 92%;
   /* Cards and panels in the column. Translucent, so the land passes under
      them dimmed instead of a solid card reading as a hole cut out of it. */
   --surface: color-mix(in srgb, var(--background) 62%, transparent);
@@ -184,6 +186,7 @@
   /* The survey map runs on under the content at about a quarter of its
      strength: one sheet, not a box on a field. */
   --fog: 74%;
+  --room-fog: 90%;
   --surface: color-mix(in srgb, var(--background) 62%, transparent);
   --surface-hover: color-mix(in srgb, var(--foreground) 4%, var(--surface));
 
@@ -664,34 +667,30 @@ html.motion-off *::after {
 /* ==========================================================================
    THE FOG
    --------------------------------------------------------------------------
-   The reading column floats on a thin bleed of its own ground. The survey
-   map is at full strength in the margins and thins, without stopping, as it
-   passes under the text, so an ambient scene can run under the whole site
-   without ever competing with prose.
+   The survey map is at full strength in the margins and thins, without
+   stopping, as it passes under the reading frame, so an ambient scene can
+   run under the whole site without ever competing with prose.
+
+   The haze itself is drawn by the scene (components/matrix), as a falloff
+   across the frame's width with no edges. It used to be a translucent CSS
+   ground on the column with a blurred box-shadow bleed, and however the
+   shadow was tuned it left a visible step at the column's border, because a
+   shadow is never painted under its own box. --fog, set per theme above, is
+   still the one control: the scene reads it.
+
+   /profile is the exception. Its background is the starfield, not the map,
+   so it opts in with .css-fog and keeps the original CSS ground and bleed,
+   at its original strength (--room-fog).
    ========================================================================== */
 
-/* The bleed is nearly all blur and almost no spread, so there is no edge to
-   find: the land thins over a long, soft gradient on the way into the
-   column. It was 200px/100px when the field was a grid of filled cells,
-   which needed hiding; hairlines do not. A shadow, unlike a pseudo-element,
-   never adds scrollable overflow on phones. */
-.fog {
-  background-color: color-mix(in srgb, var(--background) var(--fog), transparent);
-  box-shadow: 0 0 180px 16px color-mix(in srgb, var(--background) var(--fog), transparent);
-  transition:
-    background-color var(--dur-travel) var(--ease-smooth),
-    box-shadow var(--dur-travel) var(--ease-smooth);
+.css-fog .fog {
+  background-color: color-mix(in srgb, var(--background) var(--room-fog), transparent);
+  box-shadow: 0 0 200px 100px color-mix(in srgb, var(--background) var(--room-fog), transparent);
 }
 
-/* The rail's own, smaller bleed. It sits outside the column's, so without it
-   the sweep ran straight behind the clocks and labels. Follows the rail as it
-   sticks; the far margin beyond it keeps the field. */
-.fog-rail {
-  background-color: color-mix(in srgb, var(--background) var(--fog), transparent);
-  box-shadow: 0 0 64px 16px color-mix(in srgb, var(--background) var(--fog), transparent);
-  transition:
-    background-color var(--dur-travel) var(--ease-smooth),
-    box-shadow var(--dur-travel) var(--ease-smooth);
+.css-fog .fog-rail {
+  background-color: color-mix(in srgb, var(--background) var(--room-fog), transparent);
+  box-shadow: 0 0 96px 32px color-mix(in srgb, var(--background) var(--room-fog), transparent);
 }
 
 /* While the first-visit scan plays behind the page, the field is paused, so

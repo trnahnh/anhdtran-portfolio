@@ -11,10 +11,15 @@ import InstrumentRail from "./InstrumentRail";
  *   lg     896px, room for a metric gutter beside project rows
  *   xl     1152px, telemetry rail in the left margin
  *
- * The fog sits on the reading column alone, not on <main>. If it wrapped the
- * whole frame it would smother the matrix across the entire screen at xl; on
- * the column only, the scene stays visible through the rail and the outer
- * margins, and the rail reads as an instrument sitting on a live field.
+ * On the survey-map pages the haze that keeps the map quiet under the text
+ * is not drawn here: InstrumentMatrix draws it in the scene, as a smooth
+ * falloff across this frame's width, because a CSS ground with a blurred
+ * shadow always left a visible step at the column's border. Its strength is
+ * --fog.
+ *
+ * The `fog` and `fog-rail` classes stay as hooks for rooms whose background
+ * is not the survey map. /profile opts in with `css-fog` on its root, and
+ * gets the CSS ground over its starfield exactly as before.
  */
 export default function PageShell({
   children,

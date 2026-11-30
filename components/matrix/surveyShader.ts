@@ -158,6 +158,8 @@ uniform float     uAmp;     // global intensity; the portrait scan fades it
 uniform float     uRest;    // how much of the map shows under cloud
 uniform float     uStill;   // 1 under reduced motion: a held map
 uniform float     uStrength;// peak line opacity, per theme
+uniform vec3      uColumn;  // reading frame, device px: left, right, falloff
+uniform float     uFog;     // how much of the map the frame's haze hides
 uniform sampler2D uHeight;
 
 const float ARRIVE = ${SURVEY_ARRIVE.toFixed(1)};
@@ -220,6 +222,17 @@ void main() {
   float lit    = mix(0.55 + 0.45 * surf, 0.8, uStill) * arrive;
   vec3  col    = mix(uInk, uAccent, summit);
   float a      = line * mix(weight, 1.0, summit) * mix(reveal, lit, summit);
+
+  // The haze over the reading frame. A function of x alone, so it has no
+  // edges to find: full strength across the frame, easing out over the
+  // margin, starting a little inside the frame so there is no line where it
+  // begins. Drawn here rather than as a CSS ground with a blurred shadow,
+  // which always left a step at the column's border. The readout's landform
+  // is held clear of it.
+  float beyond = max(uColumn.x - frag.x, frag.x - uColumn.y);
+  float under  = 1.0 - smoothstep(-0.4 * uColumn.z, uColumn.z, beyond);
+  under *= 1.0 - smoothstep(0.08, 0.35, d);
+  a *= 1.0 - uFog * under;
 
   gl_FragColor = vec4(col, a * uStrength * uAmp);
 }

@@ -248,6 +248,8 @@ export default function InstrumentMatrix() {
         rest: loc(contourProg, "uRest"),
         still: loc(contourProg, "uStill"),
         strength: loc(contourProg, "uStrength"),
+        column: loc(contourProg, "uColumn"),
+        fog: loc(contourProg, "uFog"),
         height: loc(contourProg, "uHeight"),
       };
 
@@ -280,6 +282,9 @@ export default function InstrumentMatrix() {
       gl.clearColor(0, 0, 0, 0);
 
       let low = [1, 1];
+      // The haze strength the theme asks for, and where it has eased to.
+      let fogTarget = 0.8;
+      let fog = -1;
       // Something other than the clock changed; a held frame must redraw.
       let stale = true;
 
@@ -335,6 +340,15 @@ export default function InstrumentMatrix() {
         const colRight = (cssW + Math.min(colMax, cssW)) / 2;
         const bx0 = colRight + 16;
         const bw = cssW - 16 - bx0;
+        // The haze covers the reading column: PageShell's main inside its
+        // 24px padding, and at xl past the telemetry rail's 10rem track and
+        // 3rem gap. The falloff then carries it out across the rail, so the
+        // rail's labels sit on a quieter field without a box of their own.
+        const frameLeft = (cssW - Math.min(colMax, cssW)) / 2 + 24;
+        const colLeft = frameLeft + (cssW >= 1280 ? 160 + 48 : 0);
+        const colRightIn = colRight - 24;
+        const falloff = Math.min(160, Math.max(24, frameLeft));
+
         const box: [number, number, number, number] =
           bw >= 156
             ? [bx0 * k, (cssH / 2 - (bw * DATA_H) / DATA_W / 2) * k, bw * k, ((bw * DATA_H) / DATA_W) * k]
@@ -349,6 +363,7 @@ export default function InstrumentMatrix() {
         gl.uniform2f(cu.res, w, h);
         gl.uniform2f(cu.low, low[0], low[1]);
         gl.uniform1f(cu.dpr, k);
+        gl.uniform3f(cu.column, colLeft * k, colRightIn * k, falloff * k);
         stale = true;
       };
       resize();
@@ -364,6 +379,11 @@ export default function InstrumentMatrix() {
           readColor("--matrix-accent", [0.95, 0.33, 0.37]),
         );
         gl.uniform1f(cu.strength, readNumber("--matrix-strength", 0.6));
+        // --fog is a percentage. It also changes while the portrait scan
+        // runs (html.scan-ambient), which this observer catches as well.
+        fogTarget = readNumber("--fog", 80) / 100;
+        if (fog < 0 || reducedMotion) fog = fogTarget;
+        gl.uniform1f(cu.fog, fog);
         stale = true;
       };
       applyTheme();
@@ -439,6 +459,11 @@ export default function InstrumentMatrix() {
         const dirty = matrix.dirty;
         if (dirty) uploadData();
 
+        // Ease the haze to its target, the way the CSS ground used to
+        // transition, rather than snapping when the scan ends.
+        const hazing = Math.abs(fogTarget - fog) > 1e-3;
+        if (hazing) fog += (fogTarget - fog) * (1 - Math.exp(-dt / 0.3));
+
         const age = Math.max(0, (now - matrix.arriveAt) / 1000);
 
         if (reducedMotion) {
@@ -450,7 +475,7 @@ export default function InstrumentMatrix() {
           // 20fps. Draw at 30 and give the GPU the rest back. Not keyed on
           // matrix.dirty: the score sets it every frame whether or not the
           // readout changed.
-          const settling = age < SURVEY_ARRIVE + 0.5 || gliding || stale;
+          const settling = age < SURVEY_ARRIVE + 0.5 || gliding || hazing || stale;
           if (!settling && count % 2 !== 0) return;
         }
         stale = false;
@@ -470,6 +495,7 @@ export default function InstrumentMatrix() {
         gl.enable(gl.BLEND);
         gl.useProgram(contourProg);
         gl.uniform1f(cu.age, age);
+        gl.uniform1f(cu.fog, fog);
         gl.uniform1f(cu.amp, matrix.amp);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

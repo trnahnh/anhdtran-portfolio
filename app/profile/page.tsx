@@ -17,7 +17,9 @@ export const metadata = {
 
 export default function ProfilePage() {
   return (
-    <div className="min-h-screen relative z-10">
+    // css-fog: the reading column keeps its CSS ground over the starfield.
+    // See the note in components/PageShell.
+    <div className="css-fog min-h-screen relative z-10">
       <ErrorBoundary>
         <ConditionalSplashCursor />
       </ErrorBoundary>
