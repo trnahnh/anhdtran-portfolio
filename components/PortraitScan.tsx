@@ -417,6 +417,7 @@ export default function PortraitScan() {
     if (!canvas || !root || !backdrop || !caption || !line1 || !line2 || !hint) return;
 
     let disposed = false;
+    let surveyed = false;
     let frame = 0;
     let gl: WebGLRenderingContext | null = null;
     let asset: Asset | null = null;
@@ -459,6 +460,8 @@ export default function PortraitScan() {
       matrix.locked = false;
       matrix.amp = 1;
       matrix.dirty = true;
+      // Over before it reached the fade (a bail-out): survey from here.
+      if (!surveyed) matrix.surveyAt = performance.now();
       stopAudio();
       window.removeEventListener("pointerdown", skip);
       window.removeEventListener("keydown", onSkipKey);
@@ -701,7 +704,14 @@ export default function PortraitScan() {
       const fadeP = clamp01((t - T_ROTATE) / FADE);
       const fade = 1 - fadeP;
 
-      // The page arrives first, under the volume; the matrix returns with it.
+      // The page arrives first, under the volume; the map returns with it.
+      // The scan's sweep hands off to the map's: as the figure starts to
+      // fade, a fresh survey begins at the left edge and draws the land in
+      // behind it.
+      if (fadeP > 0 && !surveyed) {
+        surveyed = true;
+        matrix.surveyAt = performance.now();
+      }
       backdrop.style.opacity = ambient ? "0" : String(1 - clamp01(fadeP / 0.6));
       matrix.amp = fadeP;
       root.style.opacity = String(ambient ? AMBIENT_OPACITY * fade : fade);

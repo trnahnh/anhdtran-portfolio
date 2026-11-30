@@ -110,16 +110,21 @@
   --chart-4: var(--plate-10);
   --chart-5: var(--bar);
 
-  /* The matrix reads these directly. Literal hex, no indirection — the
-     shader parses the computed value and cannot resolve a var() chain. */
-  --matrix-ink: #d0d2d7;
+  /* The survey map reads these directly. Literal hex, no indirection — the
+     shader parses the computed value and cannot resolve a var() chain.
+     Hairlines, not filled cells, so the ink is darker than a fill would be
+     and the strength (peak line opacity) carries the restraint. */
+  --matrix-ink: #6b6e76;
   --matrix-accent: #c8202e;
+  --matrix-strength: 0.5;
   /* The intro's point cloud. Darker than the field's ink: the figure is
      the subject for four seconds, the field is texture. */
   --scan-ink: #55585f;
   /* How much of the reading column's fog hides the field beneath it. Light
-     mode needs more: pale cells under dark type read as a pattern. */
-  --fog: 92%;
+     mode needs more: dark contours under dark type read as a pattern. 95, up
+     from 92, once the bleed was narrowed for the survey map: the land should
+     be a hint under the content, and stay at full strength in the margins. */
+  --fog: 95%;
 
   /* Instrument surfaces. */
   --rule: var(--knurl); /* hairline dividers */
@@ -167,12 +172,13 @@
   --input: rgba(255, 255, 255, 0.15);
   --ring: var(--rack);
 
-  --matrix-ink: #83868f;
+  --matrix-ink: #b4b6bd;
   --matrix-accent: #f2555f;
+  --matrix-strength: 0.7;
   --scan-ink: #9a9da6;
-  /* 90, up from 82: at 82 the sweep showed clearly behind the column, and
-     the solid highlight cards read as holes cut out of it. */
-  --fog: 90%;
+  /* 93, up from 90 (and 82 before that): under the content the survey map
+     is a hint, not a layer. The margins keep it at full strength. */
+  --fog: 93%;
 
   --rule: rgba(255, 255, 255, 0.1);
   --readout: var(--bar);
@@ -654,13 +660,15 @@ html.motion-off *::after {
    can run under the whole site without ever competing with prose.
    ========================================================================== */
 
-/* The bleed is wide and mostly blur: a 70px spread with a 70px blur read as a
-   box, and the sweep visibly hit its edge. Now the field thins over roughly
-   300px on the way into the column, which also quiets it behind the rail. A
-   shadow, unlike a pseudo-element, never adds scrollable overflow on phones. */
+/* The bleed is mostly blur, so the map thins into the column instead of
+   meeting a box edge. It was 200px/100px when the field was a grid of filled
+   cells, which needed hiding; the survey map is hairlines, and at that width
+   it swallowed the whole margin on a 1536px laptop. Now the land thins over
+   roughly 160px on the way in. A shadow, unlike a pseudo-element, never adds
+   scrollable overflow on phones. */
 .fog {
   background-color: color-mix(in srgb, var(--background) var(--fog), transparent);
-  box-shadow: 0 0 200px 100px color-mix(in srgb, var(--background) var(--fog), transparent);
+  box-shadow: 0 0 120px 40px color-mix(in srgb, var(--background) var(--fog), transparent);
   transition:
     background-color var(--dur-travel) var(--ease-smooth),
     box-shadow var(--dur-travel) var(--ease-smooth);
@@ -671,7 +679,7 @@ html.motion-off *::after {
    sticks; the far margin beyond it keeps the field. */
 .fog-rail {
   background-color: color-mix(in srgb, var(--background) var(--fog), transparent);
-  box-shadow: 0 0 96px 32px color-mix(in srgb, var(--background) var(--fog), transparent);
+  box-shadow: 0 0 64px 16px color-mix(in srgb, var(--background) var(--fog), transparent);
   transition:
     background-color var(--dur-travel) var(--ease-smooth),
     box-shadow var(--dur-travel) var(--ease-smooth);

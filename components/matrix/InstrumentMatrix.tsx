@@ -4,90 +4,110 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { DATA_H, DATA_W, matrix } from "./matrixStore";
+import {
+  SURVEY_DOWNSAMPLE,
+  SURVEY_HEIGHT_FRAG,
+  SURVEY_PERIOD,
+  SURVEY_TRAIL,
+  SURVEY_TRAVEL,
+  SURVEY_VERT,
+  surveyContourFrag,
+} from "./surveyShader";
 
 /**
- * The site's one WebGL scene.
+ * The site's one WebGL scene: the survey map. See ./surveyShader.ts for what
+ * is drawn; this file owns the context, the clock and the inputs.
  *
- * A single fullscreen quad. The cell grid is computed in the fragment shader
- * from gl_FragCoord, so the whole field is one draw call with no geometry and
- * no per-cell objects — cheap by construction rather than cheap by
- * degradation, which is what full mobile parity requires.
+ * Two fullscreen-triangle draws a frame and no geometry: the terrain's
+ * height at a third of the resolution into an offscreen target, then the
+ * contour lines at full resolution from it. Splitting them took the frame
+ * from about 4.5ms of GPU time at 1080p on a laptop RTX 4050 to a fraction
+ * of that, because the noise is the expensive part and the land is smooth.
  *
- * Content comes from a 128x72 greyscale texture that sections write into.
+ * Content comes from a 128x72 greyscale buffer that the score (MatrixScore)
+ * writes the current section's readout into. Here it is blurred before it is
+ * uploaded, because a readout is drawn as land and hard-edged pixels would
+ * come out as a staircase of contours.
+ *
+ * Inputs it owns:
+ *   - the survey clock: matrix.surveyAt marks the start of a survey, whose
+ *     first pass draws the map into existence. Set on every start of the
+ *     scene, and again by PortraitScan as its fade begins.
+ *   - the region: every route sits on its own part of one large map, and a
+ *     route change glides the map there instead of cutting.
+ *
+ * The cell grid this replaced is kept in ./cellGridShader.ts.
  */
 
-const VERT = `
-attribute vec2 aPos;
-void main() {
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`;
-
-const FRAG = `
-precision mediump float;
-
-uniform vec2      uRes;
-uniform float     uCell;
-uniform float     uTime;
-uniform vec3      uInk;
-uniform vec3      uAccent;
-uniform float     uAmp;
-uniform vec4      uBox;   // readout window in cells: x, y, w, h (0 w = none)
-uniform sampler2D uData;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-void main() {
-  vec2 cell  = floor(gl_FragCoord.xy / uCell);
-  vec2 local = fract(gl_FragCoord.xy / uCell);
-
-  // A gutter on every side, so the field reads as discrete plates rather
-  // than a wash. Multiplied into alpha instead of discarded: discard is
-  // expensive on the tile-based GPUs this has to hold 60fps on.
-  float inset =
-      step(0.10, local.x) * step(local.x, 0.90) *
-      step(0.10, local.y) * step(local.y, 0.90);
-
-  vec2 grid = max(floor(uRes / uCell), vec2(1.0));
-
-  // Idle: a refresh bar crossing the field, leaving a decaying trail. An
-  // instrument with nothing to report still sweeps.
-  float sweep = fract(uTime * 0.05 - cell.x / grid.x);
-  float band  = smoothstep(0.00, 0.04, sweep) * smoothstep(0.34, 0.06, sweep);
-  float idle  = band * step(0.62, hash(cell));
-
-  // Authored content, written by the score, confined to a window in the
-  // margin beside the reading column so a chart is a chart and never a
-  // pattern under the words. The window keeps the buffer's aspect, so the
-  // readout is drawn at a size that fits, not stretched across the screen.
-  // No window (a phone, a narrow laptop) means no chart: the idle sweep is
-  // the whole field there.
-  vec2  bc   = (cell - uBox.xy + 0.5) / max(uBox.zw, vec2(1.0));
-  float inBox = step(0.0, bc.x) * step(bc.x, 1.0) * step(0.0, bc.y) * step(bc.y, 1.0)
-              * step(0.5, uBox.z);
-  float data = texture2D(uData, bc).r * inBox;
-
-  float v   = clamp(idle * 0.55 + data, 0.0, 1.0);
-  // Red is a reading, not decoration: only a chart's peaks, never the sweep.
-  vec3  ink = mix(uInk, uAccent, smoothstep(0.85, 1.0, data));
-
-  gl_FragColor = vec4(ink, v * uAmp * inset);
-}
-`;
+// How much of the map shows between passes.
+const REST = 0.2;
+// Seconds for a route change's glide to mostly settle.
+const GLIDE = 0.35;
 
 /**
- * Cell size in CSS pixels.
- *
- * Smaller on a phone, and that is not a compromise: the fragment shader runs
- * once per screen pixel whatever the cell size is, so finer cells cost exactly
- * nothing in fill-rate. What they buy is grid resolution — at 13px a 393px
- * phone has 30 columns, which renders the calibration name at under two cells
- * per character. At 8px it has 49, and the readouts survive.
+ * The region of the map a route sits on, in terrain units (one unit is
+ * 360 CSS pixels). Home is the origin. Everything else is hashed to a point a
+ * few screens away, so each case study has its own land and a return trip
+ * comes back to the same place. Kept within a few units of the origin: the
+ * noise is evaluated in floats, and a phone's mediump falls apart far out.
  */
-const CELL_DESKTOP = 13;
-const CELL_MOBILE = 8;
+function regionFor(path: string): [number, number] {
+  if (path === "/") return [0, 0];
+  let h = 2166136261;
+  for (let i = 0; i < path.length; i++) {
+    h = Math.imul(h ^ path.charCodeAt(i), 16777619);
+  }
+  h >>>= 0;
+  const angle = ((h % 3600) / 3600) * Math.PI * 2;
+  const radius = 2.2 + (((h >>> 12) % 1000) / 1000) * 2.4;
+  return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+}
+
+/**
+ * Two passes of a separable box blur, radius R, which is close enough to a
+ * Gaussian for this, from src into dst through one scratch row/column.
+ */
+const BLUR_R = 5;
+// The height every readout's highest point is scaled to, out of 255.
+const SUMMIT = 215;
+function blur(src: Uint8Array, dst: Uint8Array, tmp: Float32Array) {
+  const W = DATA_W;
+  const H = DATA_H;
+  const span = BLUR_R * 2 + 1;
+  dst.set(src);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      let acc = 0;
+      for (let k = -BLUR_R; k <= BLUR_R; k++) acc += dst[row + Math.min(W - 1, Math.max(0, k))];
+      for (let x = 0; x < W; x++) {
+        tmp[x] = acc / span;
+        acc += dst[row + Math.min(W - 1, x + BLUR_R + 1)] - dst[row + Math.max(0, x - BLUR_R)];
+      }
+      for (let x = 0; x < W; x++) dst[row + x] = tmp[x];
+    }
+    for (let x = 0; x < W; x++) {
+      let acc = 0;
+      for (let k = -BLUR_R; k <= BLUR_R; k++) acc += dst[Math.min(H - 1, Math.max(0, k)) * W + x];
+      for (let y = 0; y < H; y++) {
+        tmp[y] = acc / span;
+        acc +=
+          dst[Math.min(H - 1, y + BLUR_R + 1) * W + x] - dst[Math.max(0, y - BLUR_R) * W + x];
+      }
+      for (let y = 0; y < H; y++) dst[y * W + x] = tmp[y];
+    }
+  }
+
+  // Blurring flattens a thin chart (a wave, a curve) far more than a filled
+  // one, so readouts would rise to very different heights. Normalise the
+  // summit instead, so every section's landform reaches the red contour.
+  // Capped, so a near-empty buffer does not become a mountain.
+  let max = 0;
+  for (let i = 0; i < dst.length; i++) if (dst[i] > max) max = dst[i];
+  if (max < 8) return;
+  const gain = Math.min(10, SUMMIT / max);
+  for (let i = 0; i < dst.length; i++) dst[i] = Math.min(255, dst[i] * gain);
+}
 
 function compile(gl: WebGLRenderingContext, type: number, src: string) {
   const shader = gl.createShader(type);
@@ -112,10 +132,24 @@ function readColor(name: string, fallback: [number, number, number]) {
   ] as [number, number, number];
 }
 
+function readNumber(name: string, fallback: number) {
+  const n = parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue(name),
+  );
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export default function InstrumentMatrix() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pathname = usePathname();
   const reducedMotion = usePrefersReducedMotion();
+
+  // The region the map is gliding toward. A ref, so a route change moves
+  // the map without tearing down the scene.
+  const regionRef = useRef<[number, number]>(regionFor(pathname));
+  useEffect(() => {
+    regionRef.current = regionFor(pathname);
+  }, [pathname]);
 
   // /profile is SplashCursor's room. Two WebGL contexts must never share a GPU.
   const suspended = pathname === "/profile";
@@ -135,14 +169,26 @@ export default function InstrumentMatrix() {
     });
     if (!gl) return;
 
-    const vs = compile(gl, gl.VERTEX_SHADER, VERT);
-    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
-    const program = gl.createProgram();
-    if (!vs || !fs || !program) return;
+    // Must be asked for before compiling, or the #extension line is refused.
+    const derivatives = !!gl.getExtension("OES_standard_derivatives");
 
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
+    const vs = compile(gl, gl.VERTEX_SHADER, SURVEY_VERT);
+    const hfs = compile(gl, gl.FRAGMENT_SHADER, SURVEY_HEIGHT_FRAG);
+    const cfs = compile(gl, gl.FRAGMENT_SHADER, surveyContourFrag(derivatives));
+    const heightProg = gl.createProgram();
+    const contourProg = gl.createProgram();
+    if (!vs || !hfs || !cfs || !heightProg || !contourProg) return;
+
+    // One vertex buffer serves both programs, so pin the attribute slot.
+    for (const [prog, fs] of [
+      [heightProg, hfs],
+      [contourProg, cfs],
+    ] as const) {
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.bindAttribLocation(prog, 0, "aPos");
+      gl.linkProgram(prog);
+    }
 
     let disposed = false;
     let pollFrame = 0;
@@ -161,8 +207,15 @@ export default function InstrumentMatrix() {
 
     const start = () => {
       if (disposed) return;
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
-      gl.useProgram(program);
+      for (const [prog, fs] of [
+        [heightProg, hfs],
+        [contourProg, cfs],
+      ] as const) {
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          console.warn("[matrix] survey shader failed:", gl.getShaderInfoLog(fs));
+          return;
+        }
+      }
 
       // Fullscreen triangle.
       const buffer = gl.createBuffer();
@@ -172,34 +225,65 @@ export default function InstrumentMatrix() {
         new Float32Array([-1, -1, 3, -1, -1, 3]),
         gl.STATIC_DRAW,
       );
-      const aPos = gl.getAttribLocation(program, "aPos");
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-      const u = {
-        res: gl.getUniformLocation(program, "uRes"),
-        cell: gl.getUniformLocation(program, "uCell"),
-        time: gl.getUniformLocation(program, "uTime"),
-        ink: gl.getUniformLocation(program, "uInk"),
-        accent: gl.getUniformLocation(program, "uAccent"),
-        amp: gl.getUniformLocation(program, "uAmp"),
-        box: gl.getUniformLocation(program, "uBox"),
-        data: gl.getUniformLocation(program, "uData"),
+      const loc = (prog: WebGLProgram, name: string) =>
+        gl.getUniformLocation(prog, name);
+      const hu = {
+        res: loc(heightProg, "uRes"),
+        low: loc(heightProg, "uLow"),
+        dpr: loc(heightProg, "uDpr"),
+        time: loc(heightProg, "uTime"),
+        offset: loc(heightProg, "uOffset"),
+        box: loc(heightProg, "uBox"),
+        data: loc(heightProg, "uData"),
+      };
+      const cu = {
+        res: loc(contourProg, "uRes"),
+        low: loc(contourProg, "uLow"),
+        dpr: loc(contourProg, "uDpr"),
+        sweep: loc(contourProg, "uSweep"),
+        ink: loc(contourProg, "uInk"),
+        accent: loc(contourProg, "uAccent"),
+        amp: loc(contourProg, "uAmp"),
+        rest: loc(contourProg, "uRest"),
+        still: loc(contourProg, "uStill"),
+        strength: loc(contourProg, "uStrength"),
+        height: loc(contourProg, "uHeight"),
       };
 
-      const texture = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.uniform1i(u.data, 0);
+      const makeTexture = (unit: number, filter: number) => {
+        const tex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return tex;
+      };
 
-      gl.enable(gl.BLEND);
+      // Unit 0: the readout buffer. Unit 1: the height target, read texel by
+      // texel (the packed height cannot be filtered by the hardware).
+      const dataTex = makeTexture(0, gl.LINEAR);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      const heightTex = makeTexture(1, gl.NEAREST);
+      const fbo = gl.createFramebuffer();
+
+      gl.useProgram(heightProg);
+      gl.uniform1i(hu.data, 0);
+      gl.useProgram(contourProg);
+      gl.uniform1i(cu.height, 1);
+      gl.uniform1f(cu.rest, REST);
+      gl.uniform1f(cu.still, reducedMotion ? 1 : 0);
+
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.clearColor(0, 0, 0, 0);
+
+      let low = [1, 1];
+      // Something other than the clock changed; a held frame must redraw.
+      let stale = true;
 
       const resize = () => {
         // Measure the canvas box, never window.innerHeight. On mobile the URL
@@ -217,28 +301,57 @@ export default function InstrumentMatrix() {
 
         canvas.width = w;
         canvas.height = h;
-        gl.viewport(0, 0, w, h);
-        gl.uniform2f(u.res, w, h);
-        const cellCss = cssW < 640 ? CELL_MOBILE : CELL_DESKTOP;
-        gl.uniform1f(u.cell, cellCss * dpr);
+        low = [Math.ceil(w / SURVEY_DOWNSAMPLE), Math.ceil(h / SURVEY_DOWNSAMPLE)];
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, heightTex);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          low[0],
+          low[1],
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null,
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          heightTex,
+          0,
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+        const k = w / cssW;
 
         // The readout window: the right margin beside PageShell's column
         // (672 / 896 at lg / 1152 at xl, centred), at the buffer's 16:9,
-        // centred vertically. Under a dozen cells of margin there is no
-        // room for a chart and the window is switched off.
+        // centred vertically. Under ~160px of margin there is no room for a
+        // landform to read as one and the window is switched off, which is
+        // every phone and narrow laptop: the terrain is the whole field there.
         const colMax = cssW >= 1280 ? 1152 : cssW >= 1024 ? 896 : 672;
         const colRight = (cssW + Math.min(colMax, cssW)) / 2;
-        const bx0 = Math.ceil((colRight + 16) / cellCss);
-        const bx1 = Math.floor((cssW - 16) / cellCss);
-        const bw = bx1 - bx0;
-        if (bw >= 12) {
-          const bh = Math.round((bw * DATA_H) / DATA_W);
-          const gridH = Math.floor(cssH / cellCss);
-          const by0 = Math.round(gridH / 2 - bh / 2);
-          gl.uniform4f(u.box, bx0, by0, bw, bh);
-        } else {
-          gl.uniform4f(u.box, 0, 0, 0, 0);
-        }
+        const bx0 = colRight + 16;
+        const bw = cssW - 16 - bx0;
+        const box: [number, number, number, number] =
+          bw >= 156
+            ? [bx0 * k, (cssH / 2 - (bw * DATA_H) / DATA_W / 2) * k, bw * k, ((bw * DATA_H) / DATA_W) * k]
+            : [0, 0, 0, 0];
+
+        gl.useProgram(heightProg);
+        gl.uniform2f(hu.res, w, h);
+        gl.uniform2f(hu.low, low[0], low[1]);
+        gl.uniform1f(hu.dpr, k);
+        gl.uniform4f(hu.box, ...box);
+        gl.useProgram(contourProg);
+        gl.uniform2f(cu.res, w, h);
+        gl.uniform2f(cu.low, low[0], low[1]);
+        gl.uniform1f(cu.dpr, k);
+        stale = true;
       };
       resize();
 
@@ -246,11 +359,14 @@ export default function InstrumentMatrix() {
       sizeObserver.observe(canvas);
 
       const applyTheme = () => {
-        gl.uniform3fv(u.ink, readColor("--matrix-ink", [0.51, 0.52, 0.56]));
+        gl.useProgram(contourProg);
+        gl.uniform3fv(cu.ink, readColor("--matrix-ink", [0.51, 0.52, 0.56]));
         gl.uniform3fv(
-          u.accent,
+          cu.accent,
           readColor("--matrix-accent", [0.95, 0.33, 0.37]),
         );
+        gl.uniform1f(cu.strength, readNumber("--matrix-strength", 0.6));
+        stale = true;
       };
       applyTheme();
 
@@ -264,6 +380,11 @@ export default function InstrumentMatrix() {
 
       // Allocate once; stream updates. The score eases the field every frame,
       // so this path runs at 60fps and texImage2D would reallocate each call.
+      const land = new Uint8Array(DATA_W * DATA_H);
+      const scratch = new Float32Array(Math.max(DATA_W, DATA_H));
+      blur(matrix.pixels, land, scratch);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, dataTex);
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
@@ -273,9 +394,12 @@ export default function InstrumentMatrix() {
         0,
         gl.LUMINANCE,
         gl.UNSIGNED_BYTE,
-        matrix.pixels,
+        land,
       );
       const uploadData = () => {
+        blur(matrix.pixels, land, scratch);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, dataTex);
         gl.texSubImage2D(
           gl.TEXTURE_2D,
           0,
@@ -285,31 +409,78 @@ export default function InstrumentMatrix() {
           DATA_H,
           gl.LUMINANCE,
           gl.UNSIGNED_BYTE,
-          matrix.pixels,
+          land,
         );
         matrix.dirty = false;
       };
 
+      // Every start of the scene is a fresh survey: the first load, and the
+      // way back from /profile. PortraitScan restarts it as its fade begins.
       const t0 = performance.now();
+      matrix.surveyAt = t0;
+
+      const offset: [number, number] = [...regionRef.current];
+
       let frame = 0;
+      let last = t0;
+      let count = 0;
 
       const draw = (now: number) => {
-        if (matrix.dirty) uploadData();
-        gl.uniform1f(u.time, (now - t0) / 1000);
-        gl.uniform1f(u.amp, matrix.amp);
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        count++;
+
+        // Glide toward this route's region. Under reduced motion, jump.
+        const [tx, ty] = regionRef.current;
+        const gliding = Math.abs(tx - offset[0]) + Math.abs(ty - offset[1]) > 1e-4;
+        if (gliding) {
+          const k = reducedMotion ? 1 : 1 - Math.exp(-dt / GLIDE);
+          offset[0] += (tx - offset[0]) * k;
+          offset[1] += (ty - offset[1]) * k;
+        }
+        const dirty = matrix.dirty;
+        if (dirty) uploadData();
+
+        const sweep = Math.max(0, (now - matrix.surveyAt) / 1000);
+
+        if (reducedMotion) {
+          // A held map: redraw only when something actually changed.
+          if (!gliding && !dirty && !stale) return;
+        } else {
+          // Between passes nothing moves but the drift, a few pixels a
+          // second. Draw that at 15fps and give the GPU the rest back.
+          const phase = sweep % SURVEY_PERIOD;
+          const settled =
+            sweep > SURVEY_TRAVEL && phase > SURVEY_TRAVEL + SURVEY_TRAIL;
+          if (settled && !gliding && !dirty && !stale && count % 4 !== 0) return;
+        }
+        stale = false;
+
+        // Pass 1: the land, into the height target.
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.viewport(0, 0, low[0], low[1]);
+        gl.disable(gl.BLEND);
+        gl.useProgram(heightProg);
+        gl.uniform1f(hu.time, reducedMotion ? 0 : (now - t0) / 1000);
+        gl.uniform2f(hu.offset, offset[0], offset[1]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        // Pass 2: the contours, onto the page.
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.enable(gl.BLEND);
+        gl.useProgram(contourProg);
+        gl.uniform1f(cu.sweep, sweep);
+        gl.uniform1f(cu.amp, matrix.amp);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
 
-      if (reducedMotion) {
-        draw(t0);
-      } else {
-        const loop = (now: number) => {
-          draw(now);
-          frame = requestAnimationFrame(loop);
-        };
+      const loop = (now: number) => {
+        draw(now);
         frame = requestAnimationFrame(loop);
-      }
+      };
+      frame = requestAnimationFrame(loop);
 
       const onLost = (e: Event) => {
         e.preventDefault();
@@ -322,17 +493,19 @@ export default function InstrumentMatrix() {
         sizeObserver.disconnect();
         themeObserver.disconnect();
         canvas.removeEventListener("webglcontextlost", onLost);
-        gl.deleteTexture(texture);
+        gl.deleteFramebuffer(fbo);
+        gl.deleteTexture(heightTex);
+        gl.deleteTexture(dataTex);
         gl.deleteBuffer(buffer);
       };
     };
 
+    const linked = (prog: WebGLProgram) =>
+      !parallel || gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR);
+
     const awaitLink = () => {
       if (disposed) return;
-      if (
-        !parallel ||
-        gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)
-      ) {
+      if (linked(heightProg) && linked(contourProg)) {
         start();
         return;
       }
@@ -344,17 +517,24 @@ export default function InstrumentMatrix() {
       disposed = true;
       cancelAnimationFrame(pollFrame);
       teardown?.();
-      gl.deleteProgram(program);
+      gl.deleteProgram(heightProg);
+      gl.deleteProgram(contourProg);
       gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      gl.deleteShader(hfs);
+      gl.deleteShader(cfs);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }, [suspended, reducedMotion]);
 
   if (suspended) return null;
 
+  // Keyed on the motion mode. Teardown loses the context for good, and a
+  // canvas hands its lost context back on the next getContext, so a re-run
+  // needs a fresh element. It always re-runs under reduced motion: the
+  // server renders with it off and hydration turns it on.
   return (
     <canvas
+      key={reducedMotion ? "still" : "live"}
       ref={canvasRef}
       aria-hidden="true"
       className="matrix-canvas fixed inset-x-0 top-0 -z-10 w-full pointer-events-none"
