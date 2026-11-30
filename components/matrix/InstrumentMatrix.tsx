@@ -342,12 +342,16 @@ export default function InstrumentMatrix() {
         const bw = cssW - 16 - bx0;
         // The haze covers the reading column: PageShell's main inside its
         // 24px padding, and at xl past the telemetry rail's 10rem track and
-        // 3rem gap. The falloff then carries it out across the rail, so the
-        // rail's labels sit on a quieter field without a box of their own.
+        // 3rem gap. The falloff then carries it out across the rail and on
+        // over most of the margin, so the rail's labels sit on a quieter field
+        // without a box of their own. It has to be that long: where a patch
+        // has surfaced in the margin its index lines are at full strength,
+        // and a short ease from those down to the column's haze reads as a
+        // wall however smooth the curve is.
         const frameLeft = (cssW - Math.min(colMax, cssW)) / 2 + 24;
         const colLeft = frameLeft + (cssW >= 1280 ? 160 + 48 : 0);
         const colRightIn = colRight - 24;
-        const falloff = Math.min(160, Math.max(24, frameLeft));
+        const falloff = Math.min(400, Math.max(24, colLeft * 0.85));
 
         const box: [number, number, number, number] =
           bw >= 156

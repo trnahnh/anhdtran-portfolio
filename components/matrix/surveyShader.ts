@@ -225,12 +225,12 @@ void main() {
 
   // The haze over the reading frame. A function of x alone, so it has no
   // edges to find: full strength across the frame, easing out over the
-  // margin, starting a little inside the frame so there is no line where it
+  // margin, starting well inside the frame so there is no line where it
   // begins. Drawn here rather than as a CSS ground with a blurred shadow,
   // which always left a step at the column's border. The readout's landform
   // is held clear of it.
   float beyond = max(uColumn.x - frag.x, frag.x - uColumn.y);
-  float under  = 1.0 - smoothstep(-0.4 * uColumn.z, uColumn.z, beyond);
+  float under  = 1.0 - smoothstep(-0.5 * uColumn.z, uColumn.z, beyond);
   under *= 1.0 - smoothstep(0.08, 0.35, d);
   a *= 1.0 - uFog * under;
 

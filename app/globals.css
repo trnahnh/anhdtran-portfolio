@@ -125,7 +125,7 @@
      The survey map runs on under the content, thinned rather than stopped,
      so the column reads as part of the same sheet instead of a box laid on
      it. Hairlines at this strength sit well below the type. */
-  --fog: 82%;
+  --fog: 76%;
   /* The CSS ground for rooms that opt into it (.css-fog, /profile). */
   --room-fog: 92%;
   /* Cards and panels in the column. Translucent, so the land passes under
@@ -183,9 +183,9 @@
   --matrix-accent: #f2555f;
   --matrix-strength: 0.7;
   --scan-ink: #9a9da6;
-  /* The survey map runs on under the content at about a quarter of its
+  /* The survey map runs on under the content at about a third of its
      strength: one sheet, not a box on a field. */
-  --fog: 74%;
+  --fog: 66%;
   --room-fog: 90%;
   --surface: color-mix(in srgb, var(--background) 62%, transparent);
   --surface-hover: color-mix(in srgb, var(--foreground) 4%, var(--surface));
