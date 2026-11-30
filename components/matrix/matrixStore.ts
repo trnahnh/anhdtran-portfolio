@@ -20,11 +20,10 @@ export interface MatrixState {
   /** While true the calibration sequence owns the field; the score stands off. */
   locked: boolean;
   /**
-   * performance.now() at which the current survey began. Its first pass
-   * draws the map into existence; later passes refresh it. The scene sets
-   * it when it starts, and PortraitScan sets it again as its fade begins.
+   * performance.now() at which the map began to emerge. The scene sets it
+   * when it starts, and PortraitScan sets it again as its fade begins.
    */
-  surveyAt: number;
+  arriveAt: number;
 }
 
 export const matrix: MatrixState = {
@@ -32,5 +31,5 @@ export const matrix: MatrixState = {
   dirty: true,
   amp: 1,
   locked: false,
-  surveyAt: 0,
+  arriveAt: 0,
 };

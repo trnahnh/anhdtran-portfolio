@@ -35,10 +35,11 @@ export default function Highlights() {
             <a
               href={`#${target}`}
               onClick={(e) => jump(e, target)}
-              // Solid, not transparent: the matrix field must never draw
-              // behind the numbers. The hover tint is mixed into the ground
-              // rather than layered over it, so hovering stays solid too.
-              className="group flex h-full flex-col rounded-xl border border-border bg-background p-3 transition-colors duration-300 hover:bg-[color-mix(in_srgb,var(--background),var(--foreground)_3%)] sm:p-4"
+              // A translucent surface: the survey map passes under the card
+              // dimmed, so it sits on the sheet instead of punching a hole
+              // in it. Hairlines under fog and surface stay far below the
+              // numbers' contrast.
+              className="group flex h-full flex-col rounded-xl border border-border bg-surface p-3 transition-colors duration-300 hover:bg-surface-hover sm:p-4"
             >
               <span className="font-mono text-xl tabular-nums leading-none text-signal sm:text-2xl">
                 {value}

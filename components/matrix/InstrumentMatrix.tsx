@@ -5,11 +5,9 @@ import { usePathname } from "next/navigation";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { DATA_H, DATA_W, matrix } from "./matrixStore";
 import {
+  SURVEY_ARRIVE,
   SURVEY_DOWNSAMPLE,
   SURVEY_HEIGHT_FRAG,
-  SURVEY_PERIOD,
-  SURVEY_TRAIL,
-  SURVEY_TRAVEL,
   SURVEY_VERT,
   surveyContourFrag,
 } from "./surveyShader";
@@ -30,16 +28,16 @@ import {
  * come out as a staircase of contours.
  *
  * Inputs it owns:
- *   - the survey clock: matrix.surveyAt marks the start of a survey, whose
- *     first pass draws the map into existence. Set on every start of the
- *     scene, and again by PortraitScan as its fade begins.
+ *   - the arrival clock: matrix.arriveAt marks when the map began to emerge.
+ *     Set on every start of the scene, and again by PortraitScan as its fade
+ *     begins, so the land comes through as the figure goes.
  *   - the region: every route sits on its own part of one large map, and a
  *     route change glides the map there instead of cutting.
  *
  * The cell grid this replaced is kept in ./cellGridShader.ts.
  */
 
-// How much of the map shows between passes.
+// How much of the map shows under cloud, between surfaced patches.
 const REST = 0.2;
 // Seconds for a route change's glide to mostly settle.
 const GLIDE = 0.35;
@@ -243,7 +241,7 @@ export default function InstrumentMatrix() {
         res: loc(contourProg, "uRes"),
         low: loc(contourProg, "uLow"),
         dpr: loc(contourProg, "uDpr"),
-        sweep: loc(contourProg, "uSweep"),
+        age: loc(contourProg, "uAge"),
         ink: loc(contourProg, "uInk"),
         accent: loc(contourProg, "uAccent"),
         amp: loc(contourProg, "uAmp"),
@@ -414,10 +412,10 @@ export default function InstrumentMatrix() {
         matrix.dirty = false;
       };
 
-      // Every start of the scene is a fresh survey: the first load, and the
+      // Every start of the scene is a fresh arrival: the first load, and the
       // way back from /profile. PortraitScan restarts it as its fade begins.
       const t0 = performance.now();
-      matrix.surveyAt = t0;
+      matrix.arriveAt = t0;
 
       const offset: [number, number] = [...regionRef.current];
 
@@ -441,18 +439,19 @@ export default function InstrumentMatrix() {
         const dirty = matrix.dirty;
         if (dirty) uploadData();
 
-        const sweep = Math.max(0, (now - matrix.surveyAt) / 1000);
+        const age = Math.max(0, (now - matrix.arriveAt) / 1000);
 
         if (reducedMotion) {
           // A held map: redraw only when something actually changed.
           if (!gliding && !dirty && !stale) return;
         } else {
-          // Between passes nothing moves but the drift, a few pixels a
-          // second. Draw that at 15fps and give the GPU the rest back.
-          const phase = sweep % SURVEY_PERIOD;
-          const settled =
-            sweep > SURVEY_TRAVEL && phase > SURVEY_TRAVEL + SURVEY_TRAIL;
-          if (settled && !gliding && !dirty && !stale && count % 4 !== 0) return;
+          // Once the map has arrived nothing moves faster than the drift, a
+          // few pixels a second, and the score only renders readouts at
+          // 20fps. Draw at 30 and give the GPU the rest back. Not keyed on
+          // matrix.dirty: the score sets it every frame whether or not the
+          // readout changed.
+          const settling = age < SURVEY_ARRIVE + 0.5 || gliding || stale;
+          if (!settling && count % 2 !== 0) return;
         }
         stale = false;
 
@@ -470,7 +469,7 @@ export default function InstrumentMatrix() {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.enable(gl.BLEND);
         gl.useProgram(contourProg);
-        gl.uniform1f(cu.sweep, sweep);
+        gl.uniform1f(cu.age, age);
         gl.uniform1f(cu.amp, matrix.amp);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -1,22 +1,28 @@
 /**
  * The survey map: the field behind every page except /profile.
  *
- * Contour lines of a terrain that is almost never fully seen. At rest the map
- * is a faint ghost. A survey line crosses the screen left to right once every
- * PERIOD seconds, brings the contours up to full strength as it passes, and
- * leaves them to sink back into the paper over TRAIL seconds. Every fifth
- * contour is an index line, heavier, the way a printed survey map is drawn.
+ * Contour lines of a terrain that is almost never fully seen. Most of the
+ * map is a faint ghost. Broad patches of it surface to full strength and sink
+ * back again, drifting slowly across the screen like light moving through
+ * cloud, so the land shows itself a piece at a time and never all at once.
+ * There is no direction to it and nothing to follow. Every fifth contour is
+ * an index line, heavier, the way a printed survey map is drawn.
+ *
+ * On arrival the map emerges the same way: the patches that are up come
+ * through first and the rest fills in over ARRIVE seconds. On the home page
+ * that starts as the portrait scan fades.
  *
  * The section readouts are not drawn as charts. Their buffer, blurred on the
  * CPU, is added to the terrain inside the right-margin window, so a readout
- * rises out of the land as a landform. Its summit contours are the only red
- * on the map, and only while the sweep is on them: red is a reading, never
- * decoration.
+ * rises out of the land as a landform, held legible even under cloud. Its
+ * summit contours are the only red on the map, brightening when a patch
+ * surfaces over them: red is a reading, never decoration.
  *
  * Two passes, one context, a fullscreen triangle each:
  *
- *   HEIGHT   the terrain and the readout, evaluated at 1/DOWNSAMPLE of the
- *            resolution into an RGBA8 target (height packed into 16 bits).
+ *   HEIGHT   the terrain, the readout and the surfacing field, evaluated at
+ *            1/DOWNSAMPLE of the resolution into an RGBA8 target (height
+ *            packed into 16 bits in RG, readout in B, surfacing in A).
  *            This is where the noise is, and the land is smooth at the scale
  *            it is drawn, so it costs a ninth of what it would per pixel.
  *   CONTOUR  per screen pixel: four texel reads, a bilinear height, and the
@@ -28,9 +34,7 @@
  * route sits on its own region of it (uOffset).
  */
 
-export const SURVEY_PERIOD = 20; // seconds between the starts of two passes
-export const SURVEY_TRAVEL = 9; // seconds the line takes to cross the screen
-export const SURVEY_TRAIL = 6; // seconds a passed contour takes to sink back
+export const SURVEY_ARRIVE = 3; // seconds for the map to emerge on arrival
 export const SURVEY_DOWNSAMPLE = 3; // height pass resolution divisor
 
 // Packed height range, in contour intervals: [H_MIN, H_MIN + H_SPAN].
@@ -119,15 +123,27 @@ float readout(vec2 frag) {
   return texture2D(uData, clamp(bc, 0.0, 1.0)).r * win;
 }
 
+// Where the land shows: 0 under cloud, 1 fully surfaced. Two octaves drifting
+// on different headings, so a patch changes shape as it travels and the
+// pattern never visibly repeats. About 15 CSS pixels a second.
+float surfacing(vec2 css) {
+  vec2 p = css / 820.0 + uOffset * 0.4;
+  float t = uTime;
+  float s = 0.65 * snoise(p + vec2(t * 0.018, -t * 0.011))
+          + 0.35 * snoise(p * 1.9 + vec2(9.1 - t * 0.027, 4.7 + t * 0.02));
+  return smoothstep(-0.05, 0.6, s);
+}
+
 void main() {
   // This texel's centre, in full-resolution device pixels.
   vec2 frag = gl_FragCoord.xy * (uRes / uLow);
+  vec2 css = frag / uDpr;
   float d = readout(frag);
-  float h = terrain(frag / uDpr) + d * LIFT;
+  float h = terrain(css) + d * LIFT;
   float v = clamp((h - (${H_MIN})) / ${H_SPAN}, 0.0, 0.99998);
   float hi = floor(v * 255.0) / 255.0;
   float lo = fract(v * 255.0);
-  gl_FragColor = vec4(hi, lo, d, 1.0);
+  gl_FragColor = vec4(hi, lo, d, surfacing(css));
 }
 `;
 
@@ -135,42 +151,41 @@ const CONTOUR_BODY = `
 uniform vec2      uRes;     // drawing buffer, device pixels
 uniform vec2      uLow;     // height target, texels
 uniform float     uDpr;
-uniform float     uSweep;   // seconds since the current survey began
+uniform float     uAge;     // seconds since the map began to emerge
 uniform vec3      uInk;
 uniform vec3      uAccent;
 uniform float     uAmp;     // global intensity; the portrait scan fades it
-uniform float     uRest;    // how much of the map shows between passes
-uniform float     uStill;   // 1 under reduced motion: no sweep, held map
+uniform float     uRest;    // how much of the map shows under cloud
+uniform float     uStill;   // 1 under reduced motion: a held map
 uniform float     uStrength;// peak line opacity, per theme
 uniform sampler2D uHeight;
 
-const float PERIOD = ${SURVEY_PERIOD.toFixed(1)};
-const float TRAVEL = ${SURVEY_TRAVEL.toFixed(1)};
-const float TRAIL  = ${SURVEY_TRAIL.toFixed(1)};
+const float ARRIVE = ${SURVEY_ARRIVE.toFixed(1)};
 
-vec2 texel(vec2 i) {
+vec3 texel(vec2 i) {
   vec4 s = texture2D(uHeight, (clamp(i, vec2(0.0), uLow - 1.0) + 0.5) / uLow);
-  return vec2((s.r + s.g / 255.0) * ${H_SPAN} + (${H_MIN}), s.b);
+  return vec3((s.r + s.g / 255.0) * ${H_SPAN} + (${H_MIN}), s.b, s.a);
 }
 
-// Height (x) and readout (y) at a full-resolution pixel, bilinear by hand:
-// the packed height cannot be filtered by the hardware.
-vec2 heightAt(vec2 frag) {
+// Height (x), readout (y) and surfacing (z) at a full-resolution pixel,
+// bilinear by hand: the packed height cannot be filtered by the hardware.
+vec3 heightAt(vec2 frag) {
   vec2 p = frag * (uLow / uRes) - 0.5;
   vec2 i = floor(p);
   vec2 f = p - i;
-  vec2 a = texel(i);
-  vec2 b = texel(i + vec2(1.0, 0.0));
-  vec2 c = texel(i + vec2(0.0, 1.0));
-  vec2 e = texel(i + vec2(1.0, 1.0));
+  vec3 a = texel(i);
+  vec3 b = texel(i + vec2(1.0, 0.0));
+  vec3 c = texel(i + vec2(0.0, 1.0));
+  vec3 e = texel(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
 }
 
 void main() {
   vec2 frag = gl_FragCoord.xy;
-  vec2 s = heightAt(frag);
+  vec3 s = heightAt(frag);
   float f = s.x;
   float d = s.y;
+  float surf = s.z;
 
 #ifdef HAS_DERIVATIVES
   float fw = fwidth(f);
@@ -190,32 +205,23 @@ void main() {
   line *= 1.0 - smoothstep(0.3, 0.65, fw);
   float weight = mix(0.5, 1.0, major);
 
-  // The survey. head runs a little past both edges so the line enters and
-  // leaves cleanly; since is how long ago it crossed this column.
-  float x     = frag.x / uRes.x;
-  float phase = mod(uSweep, PERIOD);
-  float head  = mix(-0.03, 1.03, phase / TRAVEL);
-  float since = (head - x) / 1.06 * TRAVEL;
-  float age   = since >= 0.0 ? since : since + PERIOD;
-  float trail = 1.0 - smoothstep(0.0, TRAIL, age);
-  trail *= trail;
-  // The first pass draws the map into existence: ahead of the line there is
-  // nothing yet, behind it the land settles to rest.
-  float unsurveyed = step(uSweep, TRAVEL) * step(since, 0.0);
-  float reveal = mix(uRest + (1.0 - uRest) * trail, 0.0, unsurveyed);
-  reveal = mix(reveal, min(1.0, uRest * 2.5), uStill);
+  // Arrival: surfaced patches come through first, the rest fills in.
+  float arrive = clamp((uAge - (1.0 - surf) * ARRIVE * 0.5) / (ARRIVE * 0.5), 0.0, 1.0);
+  arrive = mix(arrive * arrive * (3.0 - 2.0 * arrive), 1.0, uStill);
 
-  // Summit contours of a readout, red while the sweep is on them.
-  float lit  = mix(trail * (1.0 - unsurveyed), 0.6, uStill);
-  float peak = smoothstep(0.5, 0.7, d) * lit;
-  vec3  col  = mix(uInk, uAccent, peak);
-  float a    = line * mix(weight, 1.0, peak) * mix(reveal, 1.0, peak);
+  // A held map under reduced motion: the drift is stopped, so give it the
+  // strength a surfaced patch would have had some of the time.
+  float reveal = mix(uRest + (1.0 - uRest) * surf, min(1.0, uRest * 2.5), uStill);
+  // The readout's landform stays legible under cloud.
+  reveal = max(reveal, smoothstep(0.08, 0.35, d) * 0.55) * arrive;
 
-  // The survey line itself: a hairline, only while it is crossing.
-  float scan = (1.0 - smoothstep(0.0, 1.2 * uDpr, abs(frag.x - head * uRes.x)))
-             * step(phase, TRAVEL) * (1.0 - uStill) * 0.32;
+  // Summit contours of a readout: always red, brighter when surfaced.
+  float summit = smoothstep(0.5, 0.7, d);
+  float lit    = mix(0.55 + 0.45 * surf, 0.8, uStill) * arrive;
+  vec3  col    = mix(uInk, uAccent, summit);
+  float a      = line * mix(weight, 1.0, summit) * mix(reveal, lit, summit);
 
-  gl_FragColor = vec4(col, max(a, scan) * uStrength * uAmp);
+  gl_FragColor = vec4(col, a * uStrength * uAmp);
 }
 `;
 

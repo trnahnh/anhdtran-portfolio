@@ -121,10 +121,15 @@
      the subject for four seconds, the field is texture. */
   --scan-ink: #55585f;
   /* How much of the reading column's fog hides the field beneath it. Light
-     mode needs more: dark contours under dark type read as a pattern. 95, up
-     from 92, once the bleed was narrowed for the survey map: the land should
-     be a hint under the content, and stay at full strength in the margins. */
-  --fog: 95%;
+     mode needs more: dark contours under dark type read as a pattern sooner.
+     The survey map runs on under the content, thinned rather than stopped,
+     so the column reads as part of the same sheet instead of a box laid on
+     it. Hairlines at this strength sit well below the type. */
+  --fog: 82%;
+  /* Cards and panels in the column. Translucent, so the land passes under
+     them dimmed instead of a solid card reading as a hole cut out of it. */
+  --surface: color-mix(in srgb, var(--background) 62%, transparent);
+  --surface-hover: color-mix(in srgb, var(--foreground) 3%, var(--surface));
 
   /* Instrument surfaces. */
   --rule: var(--knurl); /* hairline dividers */
@@ -176,9 +181,11 @@
   --matrix-accent: #f2555f;
   --matrix-strength: 0.7;
   --scan-ink: #9a9da6;
-  /* 93, up from 90 (and 82 before that): under the content the survey map
-     is a hint, not a layer. The margins keep it at full strength. */
-  --fog: 93%;
+  /* The survey map runs on under the content at about a quarter of its
+     strength: one sheet, not a box on a field. */
+  --fog: 74%;
+  --surface: color-mix(in srgb, var(--background) 62%, transparent);
+  --surface-hover: color-mix(in srgb, var(--foreground) 4%, var(--surface));
 
   --rule: rgba(255, 255, 255, 0.1);
   --readout: var(--bar);
@@ -203,6 +210,8 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
@@ -655,20 +664,20 @@ html.motion-off *::after {
 /* ==========================================================================
    THE FOG
    --------------------------------------------------------------------------
-   The reading column floats on a bleed of its own ground. The matrix stays
-   legible at the margins and dissolves behind the text, so an ambient scene
-   can run under the whole site without ever competing with prose.
+   The reading column floats on a thin bleed of its own ground. The survey
+   map is at full strength in the margins and thins, without stopping, as it
+   passes under the text, so an ambient scene can run under the whole site
+   without ever competing with prose.
    ========================================================================== */
 
-/* The bleed is mostly blur, so the map thins into the column instead of
-   meeting a box edge. It was 200px/100px when the field was a grid of filled
-   cells, which needed hiding; the survey map is hairlines, and at that width
-   it swallowed the whole margin on a 1536px laptop. Now the land thins over
-   roughly 160px on the way in. A shadow, unlike a pseudo-element, never adds
-   scrollable overflow on phones. */
+/* The bleed is nearly all blur and almost no spread, so there is no edge to
+   find: the land thins over a long, soft gradient on the way into the
+   column. It was 200px/100px when the field was a grid of filled cells,
+   which needed hiding; hairlines do not. A shadow, unlike a pseudo-element,
+   never adds scrollable overflow on phones. */
 .fog {
   background-color: color-mix(in srgb, var(--background) var(--fog), transparent);
-  box-shadow: 0 0 120px 40px color-mix(in srgb, var(--background) var(--fog), transparent);
+  box-shadow: 0 0 180px 16px color-mix(in srgb, var(--background) var(--fog), transparent);
   transition:
     background-color var(--dur-travel) var(--ease-smooth),
     box-shadow var(--dur-travel) var(--ease-smooth);
