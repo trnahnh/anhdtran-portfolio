@@ -7,6 +7,8 @@ interface UnderlineLinkProps {
   external?: boolean;
   showIcon?: boolean;
   className?: string;
+  /** Called when the visitor looks likely to follow the link: hover, focus or touch. */
+  onIntent?: () => void;
 }
 
 export default function UnderlineLink({
@@ -15,6 +17,7 @@ export default function UnderlineLink({
   external = false,
   showIcon = true,
   className = "",
+  onIntent,
 }: UnderlineLinkProps) {
   const baseClasses = "underline-link interactive";
 
@@ -35,7 +38,13 @@ export default function UnderlineLink({
   }
 
   return (
-    <Link href={href} className={`${baseClasses} ${className}`}>
+    <Link
+      href={href}
+      className={`${baseClasses} ${className}`}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
+      onTouchStart={onIntent}
+    >
       {children}
     </Link>
   );

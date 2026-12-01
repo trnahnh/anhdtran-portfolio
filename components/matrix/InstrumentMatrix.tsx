@@ -158,17 +158,31 @@ export default function InstrumentMatrix() {
   const suspended = pathname === "/profile" && fluidShown;
 
   // The card intro covers /profile on a first visit. The map comes up under
-  // it unseen, so it emerges again once the card has gone.
+  // it unseen, so it emerges again once the card has gone. Only when the
+  // card actually played: CardIntroScreen also sends intro-done on every
+  // arrival where it does not, and re-emerging then wiped the map the
+  // visitor was gliding across.
   const pathRef = useRef(pathname);
   useEffect(() => {
     pathRef.current = pathname;
   }, [pathname]);
   useEffect(() => {
-    const onDone = () => {
-      if (pathRef.current === "/profile") matrix.arriveAt = performance.now();
+    let cardShown = false;
+    const onShown = () => {
+      if (pathRef.current === "/profile") cardShown = true;
     };
+    const onDone = () => {
+      if (cardShown && pathRef.current === "/profile") {
+        matrix.arriveAt = performance.now();
+      }
+      cardShown = false;
+    };
+    window.addEventListener("intro-shown", onShown);
     window.addEventListener("intro-done", onDone);
-    return () => window.removeEventListener("intro-done", onDone);
+    return () => {
+      window.removeEventListener("intro-shown", onShown);
+      window.removeEventListener("intro-done", onDone);
+    };
   }, []);
 
   useEffect(() => {

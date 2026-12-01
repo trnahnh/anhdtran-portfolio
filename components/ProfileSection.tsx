@@ -10,29 +10,14 @@ import QuotesSection from "./QuotesSection";
 import ScrollReveal from "./ScrollReveal";
 import TiltCard from "./TiltCard";
 import FlightLog from "./flightlog/FlightLog";
+import {
+  PHOTO_HEIGHT,
+  PHOTO_SIZES,
+  PHOTO_WIDTH,
+  PROFILE_PHOTOS,
+} from "@/lib/profilePhotos";
 
-const photos = [
-  {
-    src: "/profile/portrait.webp",
-    alt: "Anh in a navy quarter-zip, smiling on a city street",
-    caption: "The face of the operation.",
-  },
-  {
-    src: "/profile/halloween.webp",
-    alt: "Anh in a Halloween costume, arms crossed, outside a party lit in red",
-    caption: "Full-stack by day, full-scare by night.",
-  },
-  {
-    src: "/profile/tennis.webp",
-    alt: "Anh mid-swing on a tennis court at night",
-    caption: "Rallying between deployments.",
-  },
-  {
-    src: "/profile/gym.webp",
-    alt: "Anh and a friend taking a mirror selfie at the gym",
-    caption: "PRs on the platform and the platform only.",
-  },
-];
+const photos = PROFILE_PHOTOS;
 
 // The lifting the gym photo hints at, made specific.
 const clubs = [
@@ -72,20 +57,16 @@ function PhotoCard({
       <Image
         src={src}
         alt={alt}
-        width={4000}
-        height={4000}
+        width={PHOTO_WIDTH}
+        height={PHOTO_HEIGHT}
         loading={priority ? "eager" : "lazy"}
         priority={priority}
         onLoad={() => setLoaded(true)}
         className={`w-full h-auto transition-all duration-500 group-hover:scale-105 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
-        // Must track the reading column's real width. When PageShell widened
-        // to max-w-4xl at lg and max-w-6xl at xl, each grid cell went from
-        // ~306px to ~418px and ~442px while this still claimed 320px — so a
-        // 320px file was being stretched 1.31x and 1.38x. Values include
-        // headroom for the 1.05 hover scale.
-        sizes="(max-width: 639px) 50vw, (max-width: 1023px) 340px, (max-width: 1279px) 450px, 480px"
+        // See lib/profilePhotos for why these sizes.
+        sizes={PHOTO_SIZES}
       />
       <div className="absolute inset-0 bg-linear-to-t from-black/60 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300" />
       <p className="absolute bottom-3 left-3 right-3 text-xs text-white/90 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300 leading-snug">

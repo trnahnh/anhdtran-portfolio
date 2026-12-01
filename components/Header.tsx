@@ -6,6 +6,7 @@ import UnderlineLink from "./UnderlineLink";
 import ThemeToggle from "./ThemeToggle";
 import ReplayIntro from "./ReplayIntro";
 import FluidToggle from "./FluidToggle";
+import { warmProfilePhotos } from "@/lib/profilePhotos";
 
 const DOB = new Date(2006, 4, 11); // May 11, 2006 since JS/TS is based-0
 
@@ -42,7 +43,9 @@ export default function Header() {
               <UnderlineLink href="/projects">Projects</UnderlineLink>
             )}
             {pathname !== "/profile" && (
-              <UnderlineLink href="/profile">Profile</UnderlineLink>
+              <UnderlineLink href="/profile" onIntent={warmProfilePhotos}>
+                Profile
+              </UnderlineLink>
             )}
             <UnderlineLink
               href="/resume/Resume_Anh_Tran.pdf"

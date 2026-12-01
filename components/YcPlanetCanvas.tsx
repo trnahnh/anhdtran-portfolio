@@ -42,14 +42,41 @@ function palette(t: number): [number, number, number] {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 }
 
+// Main-thread time the surface may take before it yields to the page.
+const SLICE_MS = 6;
+
+// The painted surface, kept for the life of the tab. A route change
+// unmounts the planet; coming back to /profile reuses this instead of
+// painting ~130k noise samples again.
+let surfaceCanvas: HTMLCanvasElement | null = null;
+let surfacePainting: Promise<HTMLCanvasElement> | null = null;
+
+function paintSurface(
+  noise: (x: number, y: number, z: number) => number,
+): Promise<HTMLCanvasElement> {
+  if (surfaceCanvas) return Promise.resolve(surfaceCanvas);
+  if (!surfacePainting) {
+    surfacePainting = paintSurfaceSliced(noise).then((cv) => {
+      surfaceCanvas = cv;
+      return cv;
+    });
+  }
+  return surfacePainting;
+}
+
+const yieldToPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 /**
  * Gas-giant bands, warped by noise. Noise is sampled around a cylinder so the
  * texture wraps without a seam where u = 0 meets u = 1.
+ *
+ * Painted a few rows at a time, yielding whenever a slice passes SLICE_MS.
+ * In one go it held the main thread for ~100ms about a second after
+ * arriving on /profile, while the page was still fading in.
  */
-function buildSurface(
-  THREE: Three,
+async function paintSurfaceSliced(
   noise: (x: number, y: number, z: number) => number,
-) {
+): Promise<HTMLCanvasElement> {
   const W = 512;
   const H = 256;
   const cv = document.createElement("canvas");
@@ -58,7 +85,12 @@ function buildSurface(
   const ctx = cv.getContext("2d")!;
   const img = ctx.createImageData(W, H);
 
+  let sliceStart = performance.now();
   for (let y = 0; y < H; y++) {
+    if (performance.now() - sliceStart > SLICE_MS) {
+      await yieldToPage();
+      sliceStart = performance.now();
+    }
     const lat = y / H;
     const pole = Math.pow(Math.abs(lat - 0.5) * 2, 3);
     for (let x = 0; x < W; x++) {
@@ -96,6 +128,10 @@ function buildSurface(
   ctx.fill();
   ctx.restore();
 
+  return cv;
+}
+
+function buildSurface(THREE: Three, cv: HTMLCanvasElement) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -139,8 +175,9 @@ export default function YcPlanetCanvas({
       ]);
       if (disposed) return;
 
-      // Building the texture is ~130k noise samples on the main thread, so
-      // it waits for an idle moment instead of landing in the page's load.
+      // Building the planet waits for an idle moment instead of landing in
+      // the page's arrival, and the texture (~130k noise samples) is
+      // painted in slices, or reused from an earlier visit this tab.
       await new Promise<void>((resolve) => {
         if ("requestIdleCallback" in window) {
           requestIdleCallback(() => resolve(), { timeout: 1500 });
@@ -148,6 +185,8 @@ export default function YcPlanetCanvas({
           setTimeout(resolve, 200);
         }
       });
+      if (disposed) return;
+      const surfaceCv = await paintSurface(createNoise3D(mulberry32(1156)));
       if (disposed) return;
 
       let renderer: THREE_NS.WebGLRenderer;
@@ -165,6 +204,13 @@ export default function YcPlanetCanvas({
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(PLANET_W, PLANET_H, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+      // If the page is left while the rest is still being set up.
+      cleanup = () => renderer.dispose();
+
+      // Creating the context is the first expensive step; let the page
+      // draw a frame before building the scene.
+      await yieldToPage();
+      if (disposed) return;
 
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(30, PLANET_W / PLANET_H, 0.1, 100);
@@ -175,7 +221,7 @@ export default function YcPlanetCanvas({
       system.rotation.z = 0.32;
       scene.add(system);
 
-      const surface = buildSurface(THREE, createNoise3D(mulberry32(1156)));
+      const surface = buildSurface(THREE, surfaceCv);
       const planetGeo = new THREE.SphereGeometry(1, 64, 64);
       const planetMat = new THREE.MeshStandardMaterial({
         map: surface,
@@ -274,6 +320,15 @@ export default function YcPlanetCanvas({
         cancelAnimationFrame(raf);
         raf = 0;
       };
+
+      // The first render would compile all three programs on the spot and
+      // hold the main thread while the driver links them. compileAsync
+      // compiles them first, polling for completion where the driver can
+      // link in parallel, so arriving on /profile does not stutter.
+      try {
+        await renderer.compileAsync(scene, camera);
+      } catch {}
+      if (disposed) return;
 
       renderer.render(scene, camera);
       setReady(true);
