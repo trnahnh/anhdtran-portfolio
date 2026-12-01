@@ -87,6 +87,12 @@ export const metadata: Metadata = {
   },
 };
 
+// Mirrors the decision in components/PortraitScan.tsx; keep the two in step.
+// If the scan never appears (the scripts failed), the page is let go after
+// a few seconds rather than staying hidden.
+const SCAN_GATE =
+  "try{if(location.pathname==='/'&&sessionStorage.getItem('portrait-scanned')!=='true'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){var h=document.documentElement;h.classList.add('scanning');setTimeout(function(){if(!document.querySelector('.scan-root'))h.classList.remove('scanning')},8000)}}catch(e){}";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -97,6 +103,10 @@ export default function RootLayout({
       <body
         className={`${archivo.variable} ${instrumentSans.variable} ${jetbrainsMono.variable} antialiased`}
       >
+        {/* Runs while the HTML is still parsing, before anything has painted,
+            so the page is hidden before it can show. The component that owns
+            the scan releases it, or never lets it run. */}
+        <script dangerouslySetInnerHTML={{ __html: SCAN_GATE }} />
         <MotionGate />
         <AudioUnlock />
         <SmoothScroll />

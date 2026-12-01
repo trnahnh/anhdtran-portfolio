@@ -693,13 +693,6 @@ html.motion-off *::after {
   box-shadow: 0 0 96px 32px color-mix(in srgb, var(--background) var(--room-fog), transparent);
 }
 
-/* While the first-visit scan plays behind the page, the field is paused, so
-   the fog has nothing to hide and would only hide the figure. Thinned, not
-   removed: the prose still sits on a ground. See components/PortraitScan. */
-html.scan-ambient {
-  --fog: 45%;
-}
-
 /* ==========================================================================
    THE ONE RISK
    --------------------------------------------------------------------------
@@ -742,25 +735,24 @@ html.scanning .name-settle {
   animation-play-state: paused;
 }
 
-/* The scan overlay is pinned to the large viewport, like the matrix canvas.
-   A fixed `inset: 0` box on iPhone stops at the top of Safari's translucent
-   bottom bar and the page shows through that strip; `lvh` reaches under it.
-   The skip hint is placed against the small viewport so it stays visible
-   while the bar is expanded. */
-.scan-root {
-  /* Both: the box reaches the bottom of whatever the browser calls the
-     viewport, and never less than the large viewport. */
-  bottom: 0;
-  height: 100lvh;
-  min-height: 100%;
+/* While the portrait scan owns the screen the page is hidden, not just
+   covered. On iPhone Safari a fixed overlay does not reliably reach under
+   the translucent bottom bar, and whatever is behind it shows through that
+   strip; with the page hidden there is only the background there. The scan
+   overlay is portalled to <body>, so it is the one child left visible.
+   Visibility, not opacity: the page wrapper's own fade-in animation would
+   override an opacity rule. The page is released as the scan starts its
+   fade, so the overlay's backdrop fading out is what reveals it. */
+html.scanning body > :not(.scan-root) {
+  visibility: hidden;
 }
+
+/* The skip hint is placed against the small viewport so it stays visible
+   while Safari's bar is expanded. */
 .scan-hint {
   top: calc(100svh - 2.75rem);
 }
-@supports not (height: 100lvh) {
-  .scan-root {
-    height: 100vh;
-  }
+@supports not (height: 100svh) {
   .scan-hint {
     top: auto;
     bottom: 2rem;

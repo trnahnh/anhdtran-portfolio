@@ -383,8 +383,7 @@ export default function InstrumentMatrix() {
           readColor("--matrix-accent", [0.95, 0.33, 0.37]),
         );
         gl.uniform1f(cu.strength, readNumber("--matrix-strength", 0.6));
-        // --fog is a percentage. It also changes while the portrait scan
-        // runs (html.scan-ambient), which this observer catches as well.
+        // --fog is a percentage.
         fogTarget = readNumber("--fog", 80) / 100;
         if (fog < 0 || reducedMotion) fog = fogTarget;
         gl.uniform1f(cu.fog, fog);

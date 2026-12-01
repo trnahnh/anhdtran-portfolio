@@ -16,22 +16,20 @@ import { matrix } from "@/components/matrix/matrixStore";
  * A pointer adds parallax where one exists. The page arrives behind the
  * volume as it fades, still in depth.
  *
- * Two modes. On a first visit it is AMBIENT: drawn behind the page at low
- * opacity, with no backdrop, no sound, nothing held. The content is readable
- * from the first frame, because the person most likely to arrive cold is a
- * reviewer with a minute to spare, and a gate in front of the evidence costs
- * more than the scan earns. The Replay button asks for the FULL version, the
- * original overlay with backdrop, caption and tone, since that visitor has
- * chosen to watch.
+ * It owns the screen while it plays: an opaque backdrop, the caption, and
+ * the page itself hidden (html.scanning, set before first paint by the gate
+ * script in app/layout.tsx). Hiding the page, not only covering it, is what
+ * keeps it from showing through on iPhone, where Safari does not let a
+ * fixed overlay reach under its bottom bar. The page fades back in with the
+ * scan's own fade. The tone plays when the browser allows sound, which on a
+ * first visit it usually does not until the visitor has interacted.
  *
  * About four and a half seconds including the fade. Shown once per browser
  * session: the first time the site is opened in a tab, and not again on a
  * reload or a route change back to /. It is an intro, so it plays on the way
  * in and then gets out of the way; the Replay button is how to see it again.
- * Skippable by any input. Reduced motion or no WebGL shows nothing extra.
- * While the ambient scan runs, a class on <html> thins the reading column's
- * fog (the matrix field it exists to hide is paused anyway) so the figure
- * shows through behind the text; it comes back as the fade begins.
+ * Skippable by any input, also before the asset has arrived. Reduced motion
+ * or no WebGL shows nothing extra.
  *
  * The visitor is only marked as having seen it once the scan has actually
  * started. A bail-out before that (no WebGL context, the asset not arriving
@@ -44,12 +42,8 @@ export const SCAN_STORAGE_KEY = "portrait-scanned";
 // so a browser that carries it still gets the scan under the session rule.
 const LEGACY_STORAGE_KEY = "portrait-scanned";
 const ASSET = "/profile/portrait-scan.png";
+// On <html> while the scan owns the screen: hides the page (globals.css).
 const HTML_CLASS = "scanning";
-const AMBIENT_CLASS = "scan-ambient";
-// Peak opacity of the figure in ambient mode, before the fog it sits under.
-const AMBIENT_OPACITY = 0.55;
-
-type Mode = "ambient" | "full";
 
 // Same rule as InstrumentMatrix; the cloud runs at half its pitch.
 const CELL_MOBILE = 8;
@@ -372,7 +366,7 @@ function layout(asset: Asset, cssW: number, cssH: number, dpr: number): Layout {
 /* ------------------------------------------------------------------------ */
 
 export default function PortraitScan() {
-  const [mode, setMode] = useState<Mode | null>(null);
+  const [playing, setPlaying] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -382,31 +376,30 @@ export default function PortraitScan() {
   const hintRef = useRef<HTMLParagraphElement>(null);
   const skipRef = useRef<() => void>(() => {});
 
-  // Decide before first paint. Nothing is held: a first visit gets the
-  // ambient scan behind a page that arrives as normal.
+  // Decide before first paint. The gate script in app/layout.tsx has already
+  // hidden the page if the scan is going to play; this makes the same call.
   useLayoutEffect(() => {
     try {
       localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {}
     const seen = sessionStorage.getItem(SCAN_STORAGE_KEY) === "true";
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.documentElement.classList.remove(HTML_CLASS);
     if (!seen && !reduced) {
-      setMode("ambient");
+      setPlaying(true);
     } else {
+      document.documentElement.classList.remove(HTML_CLASS);
       skipped(seen ? "already seen this session" : "prefers-reduced-motion is set");
     }
-    const onReplay = () => setMode("full");
+    const onReplay = () => setPlaying(true);
     window.addEventListener("replay-intro", onReplay);
     return () => {
       window.removeEventListener("replay-intro", onReplay);
-      document.documentElement.classList.remove(HTML_CLASS, AMBIENT_CLASS);
+      document.documentElement.classList.remove(HTML_CLASS);
     };
   }, []);
 
   useLayoutEffect(() => {
-    if (!mode) return;
-    const ambient = mode === "ambient";
+    if (!playing) return;
     const canvas = canvasRef.current;
     const root = rootRef.current;
     const backdrop = backdropRef.current;
@@ -435,17 +428,16 @@ export default function PortraitScan() {
 
     matrix.locked = true;
     matrix.amp = 0;
-    // Only the full overlay is an intro. The ambient scan leaves the page,
-    // and everything that hides itself during intros, alone.
-    if (!ambient) window.dispatchEvent(new Event("intro-shown"));
-    else document.documentElement.classList.add(AMBIENT_CLASS);
+    const html = document.documentElement;
+    html.classList.add(HTML_CLASS);
+    window.dispatchEvent(new Event("intro-shown"));
 
-    // The handoff: the page's own arrival is allowed to happen, and the fog
-    // comes back over the returning field.
+    // The handoff: the page comes back under the backdrop as it fades, and
+    // its own arrival is allowed to happen, under the fading volume.
     const release = () => {
       if (released) return;
       released = true;
-      document.documentElement.classList.remove(HTML_CLASS, AMBIENT_CLASS);
+      html.classList.remove(HTML_CLASS);
     };
 
     const finish = () => {
@@ -470,12 +462,17 @@ export default function PortraitScan() {
       observer?.disconnect();
       resizeObserver?.disconnect();
       if (gl && cloudBuf) gl.deleteBuffer(cloudBuf);
-      setMode(null);
-      if (!ambient) window.dispatchEvent(new Event("intro-done"));
+      setPlaying(false);
+      window.dispatchEvent(new Event("intro-done"));
     };
 
     const skip = () => {
-      if (skipAt >= 0 || start === 0) return;
+      // Before the asset is in there is nothing to watch: show the page.
+      if (start === 0) {
+        finish();
+        return;
+      }
+      if (skipAt >= 0) return;
       const t = (performance.now() - start) / 1000;
       if (t >= T_ROTATE) return;
       skipAt = performance.now();
@@ -497,7 +494,7 @@ export default function PortraitScan() {
     /* ---- audio: a tone that tracks the scan plane -------------------- */
 
     const startAudio = () => {
-      if (ambient || audio || disposed) return;
+      if (audio || disposed) return;
       const Ctor = window.AudioContext;
       if (!Ctor) return;
       const ctx = new Ctor();
@@ -711,9 +708,9 @@ export default function PortraitScan() {
         arrived = true;
         matrix.arriveAt = performance.now();
       }
-      backdrop.style.opacity = ambient ? "0" : String(1 - clamp01(fadeP / 0.6));
+      backdrop.style.opacity = String(1 - clamp01(fadeP / 0.6));
       matrix.amp = fadeP;
-      root.style.opacity = String(ambient ? AMBIENT_OPACITY * fade : fade);
+      root.style.opacity = String(fade);
 
       g.uniform1f(uni.head, head);
       g.uniform1f(uni.fade, fade);
@@ -741,7 +738,7 @@ export default function PortraitScan() {
           `${ms} MS · YAW ${Number(deg) >= 0 ? "+" : ""}${deg}° · Z ${DEPTH_EXTENT.toFixed(2)}`,
         );
       }
-      hint.style.opacity = !ambient && t < T_ROTATE ? "1" : "0";
+      hint.style.opacity = t < T_ROTATE ? "1" : "0";
     };
 
     window.addEventListener("pointerdown", skip, { passive: true });
@@ -768,32 +765,32 @@ export default function PortraitScan() {
       // Route change or replay mid-flight: put everything back.
       finish();
     };
-  }, [mode]);
+  }, [playing]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === "Enter" || e.key === "Escape" || e.key === " ") skipRef.current();
   }, []);
 
-  if (!mode) return null;
-  const ambient = mode === "ambient";
+  if (!playing) return null;
 
   // Rendered at the end of <body>, not inside the page tree. The page
   // transition wrapper keeps a stacking context after its fade, so anything
   // fixed at body level would paint over an overlay nested inside it, and
-  // on iPhone an ancestor's geometry could shape what "fixed" means.
+  // on iPhone an ancestor's geometry could shape what "fixed" means. Being a
+  // direct child of <body> is also what keeps it out of html.scanning's
+  // hiding rule in globals.css.
   return createPortal(
     <div
       ref={rootRef}
-      {...(ambient
-        ? { "aria-hidden": true }
-        : { role: "button", tabIndex: 0, "aria-label": "Skip intro", onKeyDown })}
-      className={`scan-root fixed inset-x-0 top-0 select-none outline-none ${
-        ambient ? "-z-10 pointer-events-none" : "z-100 cursor-pointer"
-      }`}
+      role="button"
+      tabIndex={0}
+      aria-label="Skip intro"
+      onKeyDown={onKeyDown}
+      className="scan-root fixed inset-0 z-100 select-none outline-none cursor-pointer"
     >
       <div
         ref={backdropRef}
-        className={`absolute inset-x-0 top-0 -bottom-[20%] bg-background ${ambient ? "opacity-0" : ""}`}
+        className="absolute inset-x-0 top-0 -bottom-[20%] bg-background"
       />
       <canvas
         ref={canvasRef}
@@ -802,7 +799,6 @@ export default function PortraitScan() {
       />
       <p
         ref={captionRef}
-        hidden={ambient}
         className="absolute inset-x-0 px-4 text-center font-mono text-[11px] leading-5 tracking-[0.18em] text-muted-foreground"
         aria-live="off"
       >
