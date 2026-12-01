@@ -93,6 +93,14 @@ export const metadata: Metadata = {
 const SCAN_GATE =
   "try{if(location.pathname==='/'&&sessionStorage.getItem('portrait-scanned')!=='true'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){var h=document.documentElement;h.classList.add('scanning');setTimeout(function(){if(!document.querySelector('.scan-root'))h.classList.remove('scanning')},8000)}}catch(e){}";
 
+// The fluid room on /profile, when the visitor left it on: set before first
+// paint so a reload opens in that room, not on the map first. Mirrors
+// lib/fluidRoom. Never under reduced motion, where the fluid does not load.
+// Also clears 'fluid-cursor', the key a rejected earlier build saved its own
+// toggle under, so it does not linger in visitors' storage.
+const FLUID_GATE =
+  "try{localStorage.removeItem('fluid-cursor');if(localStorage.getItem('profile-fluid')==='on'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('fluid-on')}catch(e){}";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -107,6 +115,7 @@ export default function RootLayout({
             so the page is hidden before it can show. The component that owns
             the scan releases it, or never lets it run. */}
         <script dangerouslySetInnerHTML={{ __html: SCAN_GATE }} />
+        <script dangerouslySetInnerHTML={{ __html: FLUID_GATE }} />
         <MotionGate />
         <AudioUnlock />
         <SmoothScroll />

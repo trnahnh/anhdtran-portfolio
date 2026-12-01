@@ -1,8 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion, useScroll, useTransform } from "framer-motion";
+import {
+  motion,
+  useMotionValue,
+  useScroll,
+  useSpring,
+  useTransform,
+} from "framer-motion";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useFluidShown } from "@/hooks/useFluidRoom";
+
+// Cursor parallax, in CSS px at the edge of the screen: the nearer the
+// layer, the further it drifts against the pointer. Mouse and trackpad only;
+// on a touchscreen a finger is usually scrolling, not pointing.
+const DEPTH_STARS = 4;
+const DEPTH_FLOATERS = 8;
+const DEPTH_SOLAR = 14;
 
 function withOpacity(rgba: string, opacity: number) {
   return rgba.replace(/,\s*[\d.]+\)$/, `, ${opacity})`);
@@ -161,19 +175,73 @@ function PlanetSVG({
   );
 }
 
+/**
+ * /profile's sky, part of its fluid room: shown only while the visitor has
+ * the fluid cursor switched on (lib/fluidRoom). The map is the default.
+ */
 export default function SolarSystem() {
+  const shown = useFluidShown();
+  if (!shown) return null;
+  // Its own layer, so the crossfade (globals.css, .room-layer) has something
+  // to fade that the theme's opacity below does not also drive.
+  return (
+    <div className="room-layer fixed inset-0 z-1 pointer-events-none">
+      <Sky />
+    </div>
+  );
+}
+
+function Sky() {
   const [scale, setScale] = useState(1);
   const [isDark, setIsDark] = useState(true);
 
   const { scrollY } = useScroll();
-  const solarY = useTransform(scrollY, [0, 1000], [0, -140]);
-  const starsY = useTransform(scrollY, [0, 1000], [0, -50]);
-  const floatersY = useTransform(scrollY, [0, 1000], [0, -90]);
+  const solarScrollY = useTransform(scrollY, [0, 1000], [0, -140]);
+  const starsScrollY = useTransform(scrollY, [0, 1000], [0, -50]);
+  const floatersScrollY = useTransform(scrollY, [0, 1000], [0, -90]);
+
+  // The pointer, -1..1 across the screen, eased so the sky trails it.
+  const pointerX = useMotionValue(0);
+  const pointerY = useMotionValue(0);
+  const spring = { stiffness: 50, damping: 18, mass: 0.8 };
+  const px = useSpring(pointerX, spring);
+  const py = useSpring(pointerY, spring);
+  const drift = (depth: number) => (p: number) => -p * depth;
+  const lift =
+    (depth: number) =>
+    ([scroll, p]: number[]) =>
+      scroll - p * depth;
+  const starsX = useTransform(px, drift(DEPTH_STARS));
+  const starsY = useTransform([starsScrollY, py], lift(DEPTH_STARS));
+  const floatersX = useTransform(px, drift(DEPTH_FLOATERS));
+  const floatersY = useTransform([floatersScrollY, py], lift(DEPTH_FLOATERS));
+  const solarX = useTransform(px, drift(DEPTH_SOLAR));
+  const solarY = useTransform([solarScrollY, py], lift(DEPTH_SOLAR));
 
   // Reduced motion gets the same sky, held still: no orbits, no parallax.
   // The stars' twinkle is stopped in globals.css.
   const still = usePrefersReducedMotion();
   const spin = (deg: number) => (still ? undefined : { rotate: deg });
+
+  useEffect(() => {
+    if (still || !window.matchMedia("(pointer: fine)").matches) return;
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      pointerX.set((e.clientX / window.innerWidth) * 2 - 1);
+      pointerY.set((e.clientY / window.innerHeight) * 2 - 1);
+    };
+    // Off the window, the sky settles back to centre.
+    const onLeave = () => {
+      pointerX.set(0);
+      pointerY.set(0);
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+    };
+  }, [still, pointerX, pointerY]);
 
   useEffect(() => {
     const updateScale = () => {
@@ -212,7 +280,11 @@ export default function SolarSystem() {
     >
       <motion.svg
         className="absolute inset-0 w-full h-full"
-        style={{ y: still ? 0 : starsY, color: "var(--foreground)" }}
+        style={{
+          x: still ? 0 : starsX,
+          y: still ? 0 : starsY,
+          color: "var(--foreground)",
+        }}
       >
         {STARS.map((s) => (
           <circle
@@ -229,7 +301,10 @@ export default function SolarSystem() {
         ))}
       </motion.svg>
 
-      <motion.div className="absolute inset-0" style={{ y: still ? 0 : floatersY }}>
+      <motion.div
+        className="absolute inset-0"
+        style={{ x: still ? 0 : floatersX, y: still ? 0 : floatersY }}
+      >
         {BG_FLOATERS.map((p) => (
           <motion.div
             key={p.id}
@@ -249,7 +324,12 @@ export default function SolarSystem() {
 
       <motion.div
         className="absolute"
-        style={{ left: "50%", top: "42%", y: still ? 0 : solarY }}
+        style={{
+          left: "50%",
+          top: "42%",
+          x: still ? 0 : solarX,
+          y: still ? 0 : solarY,
+        }}
       >
         {/* All orbits share this anchor as (0,0) */}
         <div

@@ -1,5 +1,6 @@
 /**
- * The survey map: the field behind every page except /profile.
+ * The survey map: the field behind every page, /profile included unless its
+ * fluid room is switched on (lib/fluidRoom).
  *
  * Contour lines of a terrain that is almost never fully seen. Most of the
  * map is a faint ghost. Broad patches of it surface to full strength and sink

@@ -1,17 +1,20 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useFluidShown } from "@/hooks/useFluidRoom";
 
 /**
- * Colour washes for the profile route only, where they sit with the fluid
- * cursor. Everywhere else the matrix is the whole background; three drifting
- * blobs on top of it read as clutter, not atmosphere.
+ * Colour washes for /profile's fluid room only (lib/fluidRoom), where they
+ * sit with the fluid cursor. Everywhere else, and on /profile by default,
+ * the map is the whole background; three drifting blobs on top of it read
+ * as clutter, not atmosphere.
  */
 export default function GradientBlobs() {
   const pathname = usePathname();
-  if (pathname !== "/profile") return null;
+  const fluidShown = useFluidShown();
+  if (pathname !== "/profile" || !fluidShown) return null;
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+    <div className="room-layer fixed inset-0 -z-10 overflow-hidden pointer-events-none">
       <div
         className="absolute w-[300px] h-[300px] sm:w-[600px] sm:h-[600px] rounded-full animate-blob opacity-[0.12]"
         style={{

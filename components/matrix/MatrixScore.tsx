@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useFluidShown } from "@/hooks/useFluidRoom";
 import { subscribeSpotify } from "@/lib/spotifyStore";
 import { DATA_H, DATA_W, matrix } from "./matrixStore";
 import {
@@ -44,9 +45,10 @@ const target = new Uint8Array(DATA_W * DATA_H);
 export default function MatrixScore() {
   const pathname = usePathname();
   const reducedMotion = usePrefersReducedMotion();
+  const fluidShown = useFluidShown();
 
   useEffect(() => {
-    if (pathname === "/profile") return; // SplashCursor's room
+    if (pathname === "/profile" && fluidShown) return; // the fluid room
 
     const ratios = new Map<Element, number>();
     let kind: ReadoutKind = "idle";
@@ -154,7 +156,7 @@ export default function MatrixScore() {
       observer.disconnect();
       unsubscribeSpotify();
     };
-  }, [pathname, reducedMotion]);
+  }, [pathname, reducedMotion, fluidShown]);
 
   return null;
 }

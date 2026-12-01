@@ -5,6 +5,7 @@ import RotatingText from "./RotatingText";
 import UnderlineLink from "./UnderlineLink";
 import ThemeToggle from "./ThemeToggle";
 import ReplayIntro from "./ReplayIntro";
+import FluidToggle from "./FluidToggle";
 
 const DOB = new Date(2006, 4, 11); // May 11, 2006 since JS/TS is based-0
 
@@ -54,6 +55,7 @@ export default function Header() {
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <ReplayIntro />
+            <FluidToggle />
           </div>
         </div>
       </div>

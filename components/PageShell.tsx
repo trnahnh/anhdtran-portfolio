@@ -19,7 +19,7 @@ import InstrumentRail from "./InstrumentRail";
  *
  * The `fog` and `fog-rail` classes stay as hooks for rooms whose background
  * is not the survey map. /profile opts in with `css-fog` on its root, and
- * gets the CSS ground over its starfield exactly as before.
+ * gets the CSS ground over its starfield while its fluid room is on.
  */
 export default function PageShell({
   children,

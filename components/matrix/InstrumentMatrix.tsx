@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useFluidShown } from "@/hooks/useFluidRoom";
+import { getFluidShown } from "@/lib/fluidRoom";
 import { DATA_H, DATA_W, matrix } from "./matrixStore";
 import {
   SURVEY_ARRIVE,
@@ -149,11 +151,31 @@ export default function InstrumentMatrix() {
     regionRef.current = regionFor(pathname);
   }, [pathname]);
 
-  // /profile is SplashCursor's room. Two WebGL contexts must never share a GPU.
-  const suspended = pathname === "/profile";
+  // /profile runs the map too, unless the visitor has switched its fluid
+  // room on (lib/fluidRoom). The fluid is a WebGL scene of its own, and the
+  // two must never share a GPU, so the map stands down while it shows.
+  const fluidShown = useFluidShown();
+  const suspended = pathname === "/profile" && fluidShown;
+
+  // The card intro covers /profile on a first visit. The map comes up under
+  // it unseen, so it emerges again once the card has gone.
+  const pathRef = useRef(pathname);
+  useEffect(() => {
+    pathRef.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    const onDone = () => {
+      if (pathRef.current === "/profile") matrix.arriveAt = performance.now();
+    };
+    window.addEventListener("intro-done", onDone);
+    return () => window.removeEventListener("intro-done", onDone);
+  }, []);
 
   useEffect(() => {
     if (suspended) return;
+    // Hydration renders with the map on; the fluid room may already be the
+    // saved choice. Do not build a scene that is about to be torn down.
+    if (window.location.pathname === "/profile" && getFluidShown()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -565,7 +587,7 @@ export default function InstrumentMatrix() {
       key={reducedMotion ? "still" : "live"}
       ref={canvasRef}
       aria-hidden="true"
-      className="matrix-canvas fixed inset-x-0 top-0 -z-10 w-full pointer-events-none"
+      className="matrix-canvas survey-canvas fixed inset-x-0 top-0 -z-10 w-full pointer-events-none"
     />
   );
 }

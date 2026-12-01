@@ -678,17 +678,20 @@ html.motion-off *::after {
    shadow is never painted under its own box. --fog, set per theme above, is
    still the one control: the scene reads it.
 
-   /profile is the exception. Its background is the starfield, not the map,
-   so it opts in with .css-fog and keeps the original CSS ground and bleed,
-   at its original strength (--room-fog).
+   /profile is the exception while its fluid room is switched on
+   (html.fluid-on, lib/fluidRoom): the background is then the starfield, not
+   the map, so the page opts in with .css-fog and keeps the original CSS
+   ground and bleed, at its original strength (--room-fog). With the room
+   off, /profile is on the map like every other page and the scene draws
+   its haze.
    ========================================================================== */
 
-.css-fog .fog {
+html.fluid-on .css-fog .fog {
   background-color: color-mix(in srgb, var(--background) var(--room-fog), transparent);
   box-shadow: 0 0 200px 100px color-mix(in srgb, var(--background) var(--room-fog), transparent);
 }
 
-.css-fog .fog-rail {
+html.fluid-on .css-fog .fog-rail {
   background-color: color-mix(in srgb, var(--background) var(--room-fog), transparent);
   box-shadow: 0 0 96px 32px color-mix(in srgb, var(--background) var(--room-fog), transparent);
 }
@@ -928,4 +931,52 @@ html.scanning body > :not(.scan-root) {
   .load-bar-label {
     display: none;
   }
+}
+
+/* ==========================================================================
+   /PROFILE'S TWO ROOMS
+   --------------------------------------------------------------------------
+   The survey map or the fluid room (lib/fluidRoom), switched by the droplet
+   in the header. A crossfade, never both at once: the outgoing background
+   fades under html.room-leaving, is unmounted, and the incoming one fades
+   in as it mounts (the map emerges on its own, the way it arrives anywhere).
+   Fill mode backwards, not both: a held animation value would beat the
+   room-leaving rule and the layer could never fade out.
+   ========================================================================== */
+
+@keyframes roomIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.room-layer {
+  animation: roomIn 300ms ease-out backwards;
+  transition: opacity 300ms ease-in;
+}
+
+.survey-canvas {
+  transition: opacity 300ms ease-in;
+}
+
+html.room-leaving .room-layer,
+html.room-leaving .survey-canvas {
+  opacity: 0;
+}
+
+/* The droplet's one-time hint on a first visit to /profile. */
+@keyframes fluidHint {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  40% {
+    transform: scale(1.15);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--foreground) 14%, transparent);
+  }
+}
+
+.fluid-hint {
+  animation: fluidHint 1.1s ease-in-out 2;
 }
