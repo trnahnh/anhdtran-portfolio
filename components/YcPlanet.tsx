@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useMounted } from "@/hooks/useMounted";
 import YcPlanetCanvas, { PLANET_H, PLANET_W } from "./YcPlanetCanvas";
 import YcReveal, { DIVE_AT, DIVE_MS } from "./YcReveal";
-import { NO_SOUND, playDiveSound, type DiveSound } from "@/lib/diveSound";
+import { NO_SOUND, playDiveSound, primeDiveSound, type DiveSound } from "@/lib/diveSound";
 
 /**
  * The /profile easter egg: a live 3D orange planet that drifts over the whole
@@ -146,6 +153,30 @@ export default function YcPlanet() {
     return () => clearTimeout(id);
   }, [introBusyNow]);
 
+  // Build the dive's sound material in idle time once the planet is here,
+  // so the click only has to wire it up (lib/diveSound). A few tries,
+  // because the shared audio context is itself only created at a quiet
+  // moment (components/AudioUnlock), and priming never creates it.
+  useEffect(() => {
+    if (!present || still) return;
+    let tries = 0;
+    let idle = 0;
+    let timer = 0;
+    const attempt = () => {
+      primeDiveSound(DIVE_AT / 1000);
+      if (++tries < 6) timer = window.setTimeout(schedule, 2000);
+    };
+    const schedule = () => {
+      if ("requestIdleCallback" in window) idle = requestIdleCallback(attempt, { timeout: 2000 });
+      else attempt();
+    };
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      if (idle && "cancelIdleCallback" in window) cancelIdleCallback(idle);
+    };
+  }, [present, still]);
+
   useEffect(() => {
     const layer = layerRef.current;
     const el = wrapRef.current;
@@ -246,9 +277,19 @@ export default function YcPlanet() {
     };
   }, [present]);
 
+  const launching = useRef(false);
   const launch = () => {
+    // The button is only disabled once the reveal has committed; ignore a
+    // second click in the frames before that.
+    if (launching.current) return;
+    launching.current = true;
     setHovered(false);
-    setOpen(true);
+    // The reveal is a large tree of animated layers, and mounting it inside
+    // the click held the main thread for ~40ms. As a transition, React
+    // renders it in slices across the next frames. The planet's flight is
+    // driven by its own loop from the mode set below, so it starts on this
+    // frame either way, and the overlay comes up during the 0.65s flight.
+    startTransition(() => setOpen(true));
     if (still) {
       setMode("gone");
       return;
@@ -266,6 +307,7 @@ export default function YcPlanet() {
   const stamp = useCallback(() => sound.current.stamp(), []);
 
   const close = useCallback(() => {
+    launching.current = false;
     sound.current.stop();
     setOpen(false);
     setFlying(false);

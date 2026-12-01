@@ -19,7 +19,7 @@
  * freeze at the click on some PCs, as the audio device was opened.
  */
 
-import { releaseAudio, sharedAudio, wakeAudio } from "./audio";
+import { releaseAudio, sharedAudio, sharedAudioReady, wakeAudio } from "./audio";
 
 export type DiveSound = {
   /** Silence the dive (the intro was skipped); the stamp can still play. */
@@ -31,6 +31,66 @@ export type DiveSound = {
 };
 
 export const NO_SOUND: DiveSound = { cut() {}, stamp() {}, stop() {} };
+
+/*
+ * The generated material, kept for the shared context: the room's impulse
+ * (2.2s of stereo noise shaped by a power curve, ~200k samples) and the
+ * noise buffers, one per length. Built in the click it held the main thread
+ * for ~13ms on top of the reveal mounting; primeDiveSound builds it ahead,
+ * and an AudioBuffer can be played by any number of sources.
+ */
+type Kit = { ctx: AudioContext; ir: AudioBuffer | null; noise: Map<number, AudioBuffer> };
+let kit: Kit | null = null;
+
+function kitFor(ctx: AudioContext): Kit {
+  if (!kit || kit.ctx !== ctx) kit = { ctx, ir: null, noise: new Map() };
+  return kit;
+}
+
+function impulse(ctx: AudioContext): AudioBuffer {
+  const k = kitFor(ctx);
+  if (!k.ir) {
+    const irLen = Math.ceil(ctx.sampleRate * 2.2);
+    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < irLen; i++) {
+        const fall = 1 - i / irLen;
+        d[i] = (Math.random() * 2 - 1) * fall * fall * fall;
+      }
+    }
+    k.ir = ir;
+  }
+  return k.ir;
+}
+
+function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+  const k = kitFor(ctx);
+  let buf = k.noise.get(seconds);
+  if (!buf) {
+    buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    k.noise.set(seconds, buf);
+  }
+  return buf;
+}
+
+// The noise lengths the dive plays, besides its whoosh (diveAt + 0.2).
+const NOISE_LENGTHS = [0.6, 0.03, 0.5];
+
+/**
+ * Build the dive's sound material ahead of the click, in idle time. Only
+ * once the shared context exists: creating it here would bring back the
+ * freeze that opening the audio device costs (lib/audio).
+ */
+export function primeDiveSound(diveAt: number): void {
+  if (!sharedAudioReady()) return;
+  const ctx = sharedAudio();
+  if (!ctx) return;
+  impulse(ctx);
+  for (const s of [diveAt + 0.2, ...NOISE_LENGTHS]) noiseBuffer(ctx, s);
+}
 
 /** `diveAt` and `signAt` are seconds after the click. */
 export function playDiveSound(diveAt: number, signAt: number): DiveSound {
@@ -47,11 +107,8 @@ export function playDiveSound(diveAt: number, signAt: number): DiveSound {
   const sign = t0 + signAt;
 
   const noise = (seconds: number) => {
-    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = noiseBuffer(ctx, seconds);
     return src;
   };
   // A gain that starts silent; the caller shapes it from there.
@@ -71,13 +128,7 @@ export function playDiveSound(diveAt: number, signAt: number): DiveSound {
 
   // A shared room: a generated impulse, two seconds of decaying noise.
   const verb = ctx.createConvolver();
-  const irLen = Math.ceil(ctx.sampleRate * 2.2);
-  const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = ir.getChannelData(ch);
-    for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 3);
-  }
-  verb.buffer = ir;
+  verb.buffer = impulse(ctx);
   const verbOut = ctx.createGain();
   verbOut.gain.value = 0.4;
   verb.connect(verbOut).connect(master);
