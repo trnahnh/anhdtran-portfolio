@@ -14,8 +14,12 @@
  *          dark burst into the room, and a bell on the chord's A
  *
  * Started from the click itself, which is what lets iOS play it; the same
- * context plays the stamp later, so that's allowed too.
+ * context plays the stamp later, so that's allowed too. It is the site's
+ * shared context (lib/audio): creating a context of its own cost a ~270ms
+ * freeze at the click on some PCs, as the audio device was opened.
  */
+
+import { releaseAudio, sharedAudio, wakeAudio } from "./audio";
 
 export type DiveSound = {
   /** Silence the dive (the intro was skipped); the stamp can still play. */
@@ -30,18 +34,13 @@ export const NO_SOUND: DiveSound = { cut() {}, stamp() {}, stop() {} };
 
 /** `diveAt` and `signAt` are seconds after the click. */
 export function playDiveSound(diveAt: number, signAt: number): DiveSound {
-  // iPhones mute Web Audio on silent mode, unlike the <audio> the other
-  // intros use. "playback" (Safari 17+) makes it play like those do.
-  const session = (navigator as { audioSession?: { type: string } }).audioSession;
-  if (session) session.type = "playback";
-  let ctx: AudioContext;
-  try {
-    ctx = new AudioContext();
-  } catch {
-    return NO_SOUND;
-  }
-  // Some iOS versions start a new context suspended even inside a tap.
-  ctx.resume().catch(() => {});
+  const ctx = sharedAudio();
+  if (!ctx) return NO_SOUND;
+  // Wakes the context (resting between sounds) and sets iOS's session to
+  // "playback", so it is heard on silent mode like the other intros. Not
+  // awaited: everything below is scheduled on the clock from here, and the
+  // clock simply starts moving once the device is up.
+  void wakeAudio(ctx, 1000);
 
   const t0 = ctx.currentTime;
   const dive = t0 + diveAt;
@@ -231,12 +230,16 @@ export function playDiveSound(diveAt: number, signAt: number): DiveSound {
 
   /* ---- lifetime ------------------------------------------------------ */
 
+  // The context is shared: unplug this sound's chain and hand the context
+  // back to rest, rather than closing it.
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
-    ctx.close().catch(() => {});
-    if (session) session.type = "auto";
+    try {
+      comp.disconnect();
+    } catch {}
+    releaseAudio(ctx);
   };
   // In case the stamp never comes (a photo that never loads).
   let closeTimer = window.setTimeout(close, 12000);

@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { matrix } from "@/components/matrix/matrixStore";
+import { audioAllowed, releaseAudio, sharedAudio, wakeAudio } from "@/lib/audio";
 
 /**
  * The opening move: the instrument scans its subject.
@@ -21,8 +22,9 @@ import { matrix } from "@/components/matrix/matrixStore";
  * script in app/layout.tsx). Hiding the page, not only covering it, is what
  * keeps it from showing through on iPhone, where Safari does not let a
  * fixed overlay reach under its bottom bar. The page fades back in with the
- * scan's own fade. The tone plays when the browser allows sound, which on a
- * first visit it usually does not until the visitor has interacted.
+ * scan's own fade. The tone plays only once the visitor has interacted
+ * with the page (a replay always has): before that the browser would not
+ * let it be heard, and setting up audio only cost a freeze.
  *
  * About four and a half seconds including the fade. Shown once per browser
  * session: the first time the site is opened in a tab, and not again on a
@@ -420,7 +422,6 @@ export default function PortraitScan() {
     let skipAt = -1;
     let released = false;
     let audio: { ctx: AudioContext; osc: OscillatorNode; gain: GainNode } | null = null;
-    let unlockers: (() => void)[] = [];
     let observer: MutationObserver | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
@@ -495,9 +496,14 @@ export default function PortraitScan() {
 
     const startAudio = () => {
       if (audio || disposed) return;
-      const Ctor = window.AudioContext;
-      if (!Ctor) return;
-      const ctx = new Ctor();
+      // Before the visitor has interacted the browser would not let it be
+      // heard, and creating a context then only froze the scan's opening
+      // frames (~300ms on some PCs, as the audio device was opened). A
+      // replay is a click, so it always gets its tone.
+      if (!audioAllowed()) return;
+      const ctx = sharedAudio();
+      if (!ctx) return;
+      void wakeAudio(ctx, 1000);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       const filter = ctx.createBiquadFilter();
@@ -508,24 +514,6 @@ export default function PortraitScan() {
       osc.connect(filter).connect(gain).connect(ctx.destination);
       osc.start();
       audio = { ctx, osc, gain };
-      if (ctx.state === "suspended") {
-        // Autoplay is blocked until a gesture. A move or key is enough and
-        // does not skip; a tap would, so it is not worth listening for.
-        const unlock = () => {
-          ctx.resume().catch(() => {});
-          removeUnlockers();
-        };
-        window.addEventListener("pointermove", unlock, { passive: true });
-        window.addEventListener("keydown", unlock);
-        unlockers = [
-          () => window.removeEventListener("pointermove", unlock),
-          () => window.removeEventListener("keydown", unlock),
-        ];
-      }
-    };
-    const removeUnlockers = () => {
-      unlockers.forEach((u) => u());
-      unlockers = [];
     };
     const driveAudio = (t: number) => {
       if (!audio || audio.ctx.state !== "running") return;
@@ -540,14 +528,20 @@ export default function PortraitScan() {
       }
     };
     const stopAudio = () => {
-      removeUnlockers();
       if (!audio) return;
       const { ctx, osc, gain } = audio;
       try {
         gain.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
         osc.stop(ctx.currentTime + 0.15);
       } catch {}
-      setTimeout(() => ctx.close().catch(() => {}), 250);
+      // The context is shared (lib/audio): unplug the tone and let the
+      // context rest, rather than closing it.
+      setTimeout(() => {
+        try {
+          gain.disconnect();
+        } catch {}
+        releaseAudio(ctx);
+      }, 250);
       audio = null;
     };
 
