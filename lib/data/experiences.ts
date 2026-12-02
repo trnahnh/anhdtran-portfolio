@@ -17,10 +17,9 @@ export interface Experience {
 export const experiences: Experience[] = [
   {
     title: "Software Engineer Intern",
-    company: "Google",
+    company: "Google (YouTube)",
     companyUrl: "https://www.google.com/about/careers/applications/",
-    description:
-      "YouTube, Privacy Infrastructure · Summer 2027 · San Bruno, CA (SF Bay Area)",
+    description: "Privacy Infrastructure · Summer 2027 · San Bruno, CA (SF Bay Area)",
     featured: true,
     status: "future",
   },
