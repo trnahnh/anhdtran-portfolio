@@ -2,6 +2,8 @@ export interface Experience {
   title: string;
   company: string;
   companyUrl?: string;
+  /** The team inside the company, shown in brackets after it, e.g. Google (YouTube). */
+  team?: { name: string; url?: string };
   description?: string;
   /** One line of measured impact, drawn from the resume. */
   impact?: string;
@@ -17,8 +19,9 @@ export interface Experience {
 export const experiences: Experience[] = [
   {
     title: "Software Engineer Intern",
-    company: "Google (YouTube)",
+    company: "Google",
     companyUrl: "https://www.google.com/about/careers/applications/",
+    team: { name: "YouTube", url: "https://www.youtube.com/" },
     impact:
       "Privacy Infrastructure · Summer 2027 · San Bruno, CA (San Francisco Bay Area)",
     featured: true,

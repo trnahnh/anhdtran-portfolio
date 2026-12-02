@@ -139,7 +139,7 @@ const COMMANDS: Record<string, CommandDef> = {
               : "";
         lines.push({
           type: "accent",
-          text: `${e.title} @ ${e.company}${badge}`,
+          text: `${e.title} @ ${e.company}${e.team ? ` (${e.team.name})` : ""}${badge}`,
         });
         if (e.description) {
           lines.push({ type: "response", text: e.description });

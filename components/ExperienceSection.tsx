@@ -60,6 +60,19 @@ function Row({ exp }: { exp: Experience }) {
       ) : (
         <span>{exp.company}</span>
       )}
+      {exp.team && (
+        <>
+          {" ("}
+          {exp.team.url ? (
+            <UnderlineLink href={exp.team.url} external>
+              {exp.team.name}
+            </UnderlineLink>
+          ) : (
+            <span>{exp.team.name}</span>
+          )}
+          {")"}
+        </>
+      )}
       {exp.description && (
         <>
           <span className="mx-2">—</span>
