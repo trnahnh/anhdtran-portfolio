@@ -131,7 +131,12 @@ const COMMANDS: Record<string, CommandDef> = {
     execute: () => {
       const lines: OutputLine[] = [{ type: "accent", text: "" }];
       experiences.forEach((e) => {
-        const badge = e.status === "current" ? "  \u25CF current" : "";
+        const badge =
+          e.status === "current"
+            ? "  \u25CF current"
+            : e.status === "future"
+              ? "  \u25CB incoming"
+              : "";
         lines.push({
           type: "accent",
           text: `${e.title} @ ${e.company}${badge}`,
