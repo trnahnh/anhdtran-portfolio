@@ -19,7 +19,8 @@ export const experiences: Experience[] = [
     title: "Software Engineer Intern",
     company: "Google (YouTube)",
     companyUrl: "https://www.google.com/about/careers/applications/",
-    description: "Privacy Infrastructure · Summer 2027 · San Bruno, CA (SF Bay Area)",
+    impact:
+      "Privacy Infrastructure · Summer 2027 · San Bruno, CA (San Francisco Bay Area)",
     featured: true,
     status: "future",
   },
