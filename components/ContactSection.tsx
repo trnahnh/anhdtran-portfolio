@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Image from "next/image";
 import { ExternalLink } from "lucide-react";
+import CopyButton from "./CopyButton";
 import { contacts } from "@/lib/data/contacts";
 
 export default function ContactSection() {
@@ -46,33 +47,51 @@ export default function ContactSection() {
           const iconSrc = getIconSrc(contact);
           const isMailto = contact.href.startsWith("mailto:");
           return (
-            <a
+            <div
               key={contact.label}
-              href={contact.href}
-              {...(!isMailto && {
-                target: "_blank",
-                rel: "noopener noreferrer",
-              })}
-              className="group text-muted-foreground flex items-center rounded-lg p-2 -mx-2 transition-all duration-300 hover:shadow-depth hover-lift hover:bg-black/3 dark:hover:bg-white/3 interactive"
+              className="group relative isolate text-muted-foreground flex items-center rounded-lg p-2 -mx-2 transition-all duration-300 hover:shadow-depth hover-lift hover:bg-black/3 dark:hover:bg-white/3"
             >
-              <span className="mr-2" aria-hidden="true">
-                &#8627;
-              </span>
-              {iconSrc && (
-                <Image
-                  src={iconSrc}
-                  alt={contact.label}
-                  width={18}
-                  height={18}
-                  className="mr-2 transition-transform duration-300 group-hover:scale-110"
-                />
+              {/* The link's ::after covers the row, so the whole row is still
+                  the target while the copy button sits beside it: a button
+                  cannot go inside a link. */}
+              <a
+                href={contact.href}
+                {...(!isMailto && {
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                })}
+                className="flex min-w-0 items-center after:absolute after:inset-0 after:rounded-lg interactive"
+              >
+                <span className="mr-2" aria-hidden="true">
+                  &#8627;
+                </span>
+                {iconSrc && (
+                  <Image
+                    src={iconSrc}
+                    alt={contact.label}
+                    width={18}
+                    height={18}
+                    className="mr-2 transition-transform duration-300 group-hover:scale-110"
+                  />
+                )}
+                <span className="text-foreground">{contact.label}:</span>
+                {/* Above the ::after, so it keeps its own hover. */}
+                <span className="ml-2 underline-link z-1">
+                  {/* An address may break before its @, so on a phone it
+                      wraps instead of running under the copy button. */}
+                  {contact.value.split(/(?=@)/).map((part, i) => (
+                    <Fragment key={part}>
+                      {i > 0 && <wbr />}
+                      {part}
+                    </Fragment>
+                  ))}
+                  <ExternalLink className="inline-block w-3.5 h-3.5 ml-1 -mt-0.5" />
+                </span>
+              </a>
+              {isMailto && (
+                <CopyButton value={contact.value} label="Copy email address" />
               )}
-              <span className="text-foreground">{contact.label}:</span>
-              <span className="ml-2 underline-link">
-                {contact.value}
-                <ExternalLink className="inline-block w-3.5 h-3.5 ml-1 -mt-0.5" />
-              </span>
-            </a>
+            </div>
           );
         })}
       </div>

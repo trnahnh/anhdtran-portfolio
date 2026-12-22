@@ -346,8 +346,22 @@ html.theme-transitioning:not(.motion-off) .icon-swap > * {
     filter var(--dur-tap) var(--ease-smooth) !important;
 }
 
+/* The check draws itself once its icon is shown, and resets only after it
+   has faded. The dash runs a little past the path (pathLength 1) so the
+   round caps leave no dot behind. */
+.check-draw {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.05;
+  transition: stroke-dashoffset 0s var(--dur-tap);
+}
+[data-shown="true"] > .check-draw {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--dur-quick) var(--ease-draw) 80ms;
+}
 @media (prefers-reduced-motion: reduce) {
-  .icon-swap > * {
+  .icon-swap > *,
+  .check-draw,
+  [data-shown="true"] > .check-draw {
     transition: none;
   }
 }
