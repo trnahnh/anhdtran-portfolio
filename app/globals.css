@@ -89,8 +89,11 @@
   --accent: var(--collar);
   --accent-foreground: var(--iron);
 
-  --border: var(--knurl);
-  --input: var(--knurl);
+  /* Alpha, like dark mode's, so a hairline over a translucent card or the
+     map takes on what is under it. 14% iron on chalk lands on --knurl. */
+  --hairline: color-mix(in srgb, var(--iron) 14%, transparent);
+  --border: var(--hairline);
+  --input: var(--hairline);
   --ring: var(--bar);
 
   --destructive: var(--plate-25);
@@ -134,7 +137,7 @@
   --surface-hover: color-mix(in srgb, var(--foreground) 3%, var(--surface));
 
   /* Instrument surfaces. */
-  --rule: var(--knurl); /* hairline dividers */
+  --rule: var(--hairline); /* hairline dividers */
   --readout: var(--rack); /* mono labels */
   --readout-strong: var(--iron); /* mono values */
   /* The one accent. Measured numbers and link underlines, nothing else, so
