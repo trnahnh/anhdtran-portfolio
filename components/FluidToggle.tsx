@@ -98,7 +98,12 @@ export default function FluidToggle() {
       }`}
       onAnimationEnd={() => setPulse(false)}
     >
-      <Droplet className="w-5 h-5" fill={on ? "currentColor" : "none"} />
+      {/* Always filled, faded by opacity: `none` to a colour cannot animate. */}
+      <Droplet
+        className="w-5 h-5 transition-[fill-opacity] duration-[var(--dur-tap)]"
+        fill="currentColor"
+        style={{ fillOpacity: on ? 1 : 0 }}
+      />
     </button>
   );
 }
