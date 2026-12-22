@@ -43,7 +43,7 @@ export const experiences: Experience[] = [
     impact:
       "700+ downloads; coding-time totals made exact under concurrency and crashes with an advisory lock and a transactional outbox.",
     featured: true,
-    status: "current",
+    status: "past",
   },
   {
     title: "Lead Software Engineer",
