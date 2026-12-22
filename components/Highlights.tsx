@@ -48,7 +48,13 @@ export default function Highlights() {
                 {label}
               </span>
               <span className="mt-auto pt-2 text-xs text-muted-foreground transition-colors group-hover:text-foreground sm:text-sm">
-                {name} &#8595;
+                {name}{" "}
+                <span
+                  aria-hidden="true"
+                  className="inline-block transition-transform duration-300 group-hover:translate-y-1 motion-reduce:transition-none"
+                >
+                  &#8595;
+                </span>
               </span>
             </a>
           </li>
