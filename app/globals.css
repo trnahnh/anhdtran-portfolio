@@ -316,6 +316,42 @@ html.theme-transitioning * {
     color var(--dur-quick) var(--ease-smooth) !important;
 }
 
+/* Icon swap: icons stacked in one cell, the outgoing one shrinking into a
+   blur as the incoming one sharpens. The theme toggle and the copy button. */
+.icon-swap {
+  display: grid;
+}
+.icon-swap > * {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: scale(0.5);
+  filter: blur(3px);
+  transition:
+    opacity var(--dur-tap) var(--ease-smooth),
+    transform var(--dur-tap) var(--ease-smooth),
+    filter var(--dur-tap) var(--ease-smooth);
+}
+.icon-swap > [data-shown="true"] {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+/* .theme-transitioning replaces every transition on the page while the theme
+   changes, which is exactly when the sun and moon need theirs. */
+html.theme-transitioning:not(.motion-off) .icon-swap > * {
+  transition:
+    opacity var(--dur-tap) var(--ease-smooth),
+    transform var(--dur-tap) var(--ease-smooth),
+    filter var(--dur-tap) var(--ease-smooth) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-swap > * {
+    transition: none;
+  }
+}
+
 
 /* Underline link animation with nudge */
 .underline-link {
