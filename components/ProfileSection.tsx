@@ -9,6 +9,7 @@ import SpotifyEmbed from "./SpotifyEmbed";
 import QuotesSection from "./QuotesSection";
 import ScrollReveal from "./ScrollReveal";
 import TiltCard from "./TiltCard";
+import LoadingPlaceholder from "./LoadingPlaceholder";
 import FlightLog from "./flightlog/FlightLog";
 import {
   PHOTO_HEIGHT,
@@ -51,9 +52,7 @@ function PhotoCard({
 
   return (
     <TiltCard className="relative group rounded-xl overflow-hidden">
-      {!loaded && (
-        <div className="absolute inset-0 bg-muted animate-pulse rounded-xl" />
-      )}
+      <LoadingPlaceholder loaded={loaded} />
       <Image
         src={src}
         alt={alt}
@@ -62,7 +61,7 @@ function PhotoCard({
         loading={priority ? "eager" : "lazy"}
         priority={priority}
         onLoad={() => setLoaded(true)}
-        className={`w-full h-auto transition-all duration-500 group-hover:scale-105 ${
+        className={`relative w-full h-auto transition-all duration-500 group-hover:scale-105 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
         // See lib/profilePhotos for why these sizes.

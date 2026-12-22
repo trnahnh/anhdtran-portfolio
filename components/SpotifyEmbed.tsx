@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import LoadingPlaceholder from "./LoadingPlaceholder";
 
 // How far ahead of the viewport the player starts loading: about a screen.
 const NEAR = "100% 0px";
@@ -46,12 +47,11 @@ export default function SpotifyEmbed() {
       className="relative rounded-xl overflow-hidden"
       style={{ height: 352 }}
     >
-      {!loaded && (
-        <div className="absolute inset-0 bg-muted animate-pulse rounded-xl" />
-      )}
+      <LoadingPlaceholder loaded={loaded} />
       {near && (
         <iframe
           title="Spotify playlist"
+          className="relative"
           style={{
             borderRadius: "12px",
             opacity: loaded ? 1 : 0,
