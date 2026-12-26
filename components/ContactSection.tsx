@@ -88,9 +88,13 @@ export default function ContactSection() {
                   <ExternalLink className="inline-block w-3.5 h-3.5 ml-1 -mt-0.5" />
                 </span>
               </a>
-              {isMailto && (
-                <CopyButton value={contact.value} label="Copy email address" />
-              )}
+              {/* A handle alone is no use pasted, so profiles copy their URL. */}
+              <CopyButton
+                value={isMailto ? contact.value : contact.href}
+                label={
+                  isMailto ? "Copy email address" : `Copy ${contact.label} link`
+                }
+              />
             </div>
           );
         })}
